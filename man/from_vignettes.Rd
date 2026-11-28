@@ -16,7 +16,9 @@ scenario_file(path)
 \item{which}{Vignette file names, or help-page file names for \code{from_examples()}
 (without extension), to use; \code{NULL} uses all.}
 
-\item{time}{Time each chunk (each example expression) with repeats.}
+\item{time}{Time each chunk (each example expression) with repeats. A chunk that
+changes in place an object later chunks use is not repeated (see
+\code{\link[=run_scenarios]{run_scenarios()}}).}
 
 \item{values}{Collect numbers and element names from each chunk (each example
 expression).}

@@ -31,7 +31,9 @@ top-level expression inside runs as if typed at the console.}
 
 \item{values}{Collect numbers and element names (see Details).}
 
-\item{time}{Time the step with repeats. Defaults to \code{TRUE} for \code{"fit"} steps.}
+\item{time}{Time the step with repeats. Defaults to \code{TRUE} for \code{"fit"} steps. A
+step that changes in place an object later steps use is not repeated (see
+\code{\link[=run_scenarios]{run_scenarios()}}).}
 
 \item{w, h}{Figure size in inches for plots the step draws.}
 

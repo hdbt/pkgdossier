@@ -98,10 +98,17 @@ write_dossier_md <- function(x, path = NULL, report_url = NULL, max_rows = 20L) 
   if (length(problems)) {
     out <- c(out, "", paste0("Scenario problems (error under both versions): ", paste(problems, collapse = "; "), "."))
   }
-  det <- m$determinism_failures %||% character()
-  if (length(det)) {
-    out <- c(out, "", paste0("Not compared, because two runs of one version disagree: ",
-                             paste(det, collapse = "; "), "."))
+  if (length(m$determinism_failures)) {
+    det <- determinism_steps(x)
+    if (length(det$part)) {
+      out <- c(out, "", paste0("Two runs of one version disagree in these steps, and what disagrees is not compared: ",
+                               paste(det$part, collapse = "; "), "."))
+    }
+    if (length(det$whole)) {
+      out <- c(out, "", paste0("Two runs of one version disagree in these steps",
+                               if (det$why) " on whether they error, run or run to their end", ", so nothing in them ",
+                               "is compared: ", paste(det$whole, collapse = "; "), "."))
+    }
   }
   if (!is.null(report_url) && nzchar(report_url)) out <- c(out, "", sprintf("[Full report](%s)", report_url))
   out <- c(out, "", sprintf("<sub>pkgdossier %s, %s, %s runs, %d timed repeat(s) per timed step.</sub>",
@@ -111,6 +118,33 @@ write_dossier_md <- function(x, path = NULL, report_url = NULL, max_rows = 20L) 
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
   writeLines(text, path, useBytes = TRUE)
   invisible(path)
+}
+
+# The steps whose two runs of a version disagree, as "<version> <scenario>/<step>": those
+# compared except for what disagrees (`part`), and those not compared at all (`whole`),
+# where a version's runs disagree on whether the step errors, runs or runs to its end,
+# listed under that version. A comparison made before steps were compared in part has
+# no `noise` and set every such step aside whole; `why` is FALSE when a step listed in
+# `whole` comes from one.
+determinism_steps <- function(x) {
+  labels <- x$meta$labels
+  part <- whole <- character()
+  why <- TRUE
+  for (s in x$scenarios) {
+    for (r in s$steps) {
+      sides <- c("base", "cand")[c(isTRUE(r$unstable$base), isTRUE(r$unstable$cand))]
+      if (!length(sides)) next
+      at <- function(v) paste0(unlist(labels[v]), " ", s$id, "/", r$id)
+      if (is.null(r$noise)) {
+        whole <- c(whole, at(sides))
+        why <- FALSE
+        next
+      }
+      ends <- c("base", "cand")[c(isFALSE(r$noise$base$outcome), isFALSE(r$noise$cand$outcome))]
+      if (length(ends)) whole <- c(whole, at(ends)) else part <- c(part, at(sides))
+    }
+  }
+  list(part = part, whole = whole, why = why)
 }
 
 md_cell <- function(s, n = 40L) {

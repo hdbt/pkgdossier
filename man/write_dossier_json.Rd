@@ -37,9 +37,16 @@ and \code{steps}. Each step holds \code{status}, \code{kinds}, the code, both ve
 \code{-} or \code{+}), \code{values} (numbers compared, changed, tiny, only on one side),
 \code{struct} (element paths only in one version), \code{time} (median, min, max and
 number of timings per version), \code{plot} (whether the images differ, and the
-image files relative to the work folder), \code{news} (candidate NEWS bullets) and
-\code{news_functions} (the package functions the step uses).
+image files relative to the work folder), \code{news} (candidate NEWS bullets),
+\code{news_functions} (the package functions the step uses), \code{unstable} and \code{noise}
+(whether and where the two runs of each version disagree: those parts are not
+compared, or the whole step when the runs disagree on whether it errors, runs or
+runs to its end) and \code{not_repeated} (why a timed step was not repeated under a
+version).
 }
+
+Missing values are \code{null}. JSON has no infinite numbers: in the rows of a step's
+\code{values} they are the strings \code{"Inf"} and \code{"-Inf"}, elsewhere \code{null}.
 }
 \examples{
 \donttest{

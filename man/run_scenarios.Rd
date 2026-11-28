@@ -69,11 +69,56 @@ run and, for timed steps, \code{reps} more timings. The seed is set as the dossi
 \code{reseed} says, and timed repeats start from the random-number state of the step's
 captured run.
 
+A timed repeat runs in a throwaway child of the scenario's environment, so a step
+that assigns (\code{x <- x + 1}) is repeated without changing what later steps see. A
+step is not repeated when each repeat would change again what later steps see: when
+its captured run changed in place an object later steps use (an environment, an R6
+or Reference Class object, the state a closure keeps, a data.table), when it
+assigns outside its own environment (\verb{<<-}, or \code{assign()} into another one, also in
+a function it passes on, to \code{lapply()} or as a condition handler), or when a
+function it calls bound one of the scenario's names to another object (a helper
+from an earlier step that uses \verb{<<-}). Calling methods that only read an object, or
+filtering a data.table (which adds an index to it), is not a change; reading that
+records something in the object is (a memoised function's cache notes when it was
+read). Once a repeat fails, or changes such an object, the scenario's bindings, an
+option, an environment variable, the working directory or the colour palette, the
+repeats stop, none is kept, and what that repeat changed is put back. Such a step
+is timed by its captured runs under both versions, too few timings to be labelled
+\code{slower} or \code{faster}, and the comparison says why (\code{not_repeated}).
+
+The check looks at the scenario's objects and at what they hold, in lists, S4
+slots, attributes and environments, three levels down. It does not look into
+objects of the dossier's \code{skip_classes} (data.tables apart), data frames, the
+global environment or packages (their namespaces and attached environments), and
+it does not compare functions. A step whose change it cannot see is repeated, and
+makes the change again: in such an object, in one nested deeper, in a data frame
+changed in place by \code{data.table::set()}, behind an external pointer (an xml2
+document), or outside R (rows written to a database). A data.table changed in
+place by a repeat cannot be put back: that step's \code{not_repeated} says later steps
+see the change. A data.table larger than 64 MB is not checked: a timed step that
+names it, or names one of the scenario's own functions, environments or lists of
+functions (which can reach it), is not repeated. While the scenario holds more than
+100,000 objects and bindings to look at, no timed step is repeated, as what it
+changes is not checked. The check reads every binding, so an argument
+that a function factory has not used yet, or a binding made with
+\code{delayedAssign()}, is evaluated at the next timed step rather than when it is
+first used: with the values of that time, and with what it prints going to the
+run's log.
+
 Scenarios run one after another in the same process, but each starts from the
 same session state: options, attached packages, environment variables, the
 colour palette, the random-number kind and the working directory that one
 scenario sets are put back before the next. Graphics parameters cannot leak (each
-step draws on its own device); namespaces a scenario loads stay loaded.
+step draws on its own device); namespaces a scenario loads stay loaded. The
+packages that the scenarios' code names (in \code{library()}, \code{require()},
+\code{requireNamespace()}, \code{loadNamespace()} or \code{pkg::f}, in steps that run or in the
+\code{eval} conditions of chunks) are loaded before the first scenario, so the options
+they set as they load (data.table's \code{datatable.verbose}) are part of that state; an
+option a scenario sets for a package before loading it (\code{java.parameters} for
+rJava) then comes too late. Each such load is watched like a step: when a package
+hangs (past \code{step_timeout}) or crashes R as it loads, the run starts again without
+loading it beforehand. A package that only a function the code calls loads stays
+loaded after its scenario without those options, and can fail in later scenarios.
 
 Paths and memory addresses change from run to run: in what a step prints, warns
 or returns as text, the session's temporary folder is written \verb{<tempdir>}, the
@@ -85,7 +130,8 @@ shows one still compares. A \code{\link[=system.time]{system.time()}} or \code{\
 its value, or keeps in a variable, is left out of its printed output and numbers:
 it differs in every run, and the runner times each step itself. One printed inside
 another object or with an explicit \code{print()}, and output a package prints about its
-own timings, still differ, and the step is reported as unstable.
+own timings, still differ between runs: those lines are left out of the comparison
+of the versions, and the step is reported as unstable (see \code{\link[=compare_runs]{compare_runs()}}).
 
 Vignette scenarios run from a fresh copy of the baseline's \verb{vignettes/} folder, so
 code that reads a file shipped next to the vignette finds it; scenario-file

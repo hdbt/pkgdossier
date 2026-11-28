@@ -39,6 +39,23 @@ run_version <- function(a) {
     scenarios = list()
   )
 
+  # The packages the scenarios' code names are loaded, not attached, before the first
+  # scenario, so that the options a package sets as it loads (data.table's
+  # datatable.verbose) are part of the state every scenario starts from. Loaded during
+  # a scenario, a namespace stays loaded while restore_state() removes those options
+  # with the scenario's own, and later scenarios can find the package broken. Each
+  # load is marked in the log as a step of its own, "(preload)/<package>", so that
+  # run_scenarios() stops one that hangs (step_timeout) and starts the run again
+  # without it, as after one that crashes R: the step that loads it then meets the
+  # problem, as it would without the preload.
+  for (p in a$preload) {
+    key <- paste0("(preload)/", p)
+    if (key %in% c(a$timed_out, names(a$crashed), names(a$runner_failed))) next
+    cat(sprintf("[%s] %s: starting\n", a$label, key))
+    flush(stdout())
+    try(suppressPackageStartupMessages(loadNamespace(p)), silent = TRUE)
+    cat(sprintf("[%s] %s: finished\n", a$label, key))
+  }
   for (sc in scenarios) results$scenarios[[sc$id]] <- run_scenario(sc, a, plotdir)
   results$meta$finished <- format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z")
   saveRDS(results, file.path(a$out, "results.rds"))
@@ -115,19 +132,29 @@ run_scenario <- function(sc, a, plotdir) {
       cat(sprintf("[%s] %s: not captured on an earlier start, not run\n", a$label, key))
       next
     }
+    timed <- isTRUE(st$time) && a$reps > 0L
     cat(sprintf("[%s] %s: starting\n", a$label, key))
     flush(stdout())
+    # what later steps reach and code can change in place, as the step finds it (after
+    # the starting line, so that the step's time limit covers it)
+    before <- if (timed) checked_state(env, a)
     if (per_step) set.seed(a$seed)
     rng <- get_rng()
     r <- capture_step(st, env, plotdir, paste0(sc$id, "__", st$id), a)
     rec <- c(rec, r)
-    if (isTRUE(st$time) && is.null(r$error) && !length(r$shown_errors) && a$reps > 0L) {
+    if (timed && is.null(r$error) && !length(r$shown_errors)) {
       after <- get_rng()
-      rec$reps <- time_reps(st, env, a$reps, rng, mark = function(i) {
-        # each repeat is an execution of its own for step_timeout
-        cat(sprintf("[%s] %s: repeat %d\n", a$label, key, i))
-        flush(stdout())
-      })
+      shared <- checked_state(env, a)
+      why <- repeat_risk(st$code, before, shared, a)
+      if (is.null(why)) {
+        tr <- time_reps(st, env, a$reps, rng, state = shared, a = a, mark = function(i) {
+          # each repeat is an execution of its own for step_timeout
+          cat(sprintf("[%s] %s: repeat %d\n", a$label, key, i))
+          flush(stdout())
+        })
+        if (is.null(tr$stopped)) rec$reps <- tr$times else why <- tr$stopped
+      }
+      if (!is.null(why)) rec$not_repeated <- mask_volatile(why, a)
       set_rng(after)  # later steps continue the stream the captured run left
     }
     steps_out[[st$id]] <- rec
@@ -152,6 +179,8 @@ restore_state <- function(s) {
     pos <- match(nm, search())
     if (!is.na(pos)) try(detach(pos = pos), silent = TRUE)
   }
+  # every option the scenario added is removed, also one a package it loaded set (see
+  # run_version())
   added <- setdiff(names(options()), names(s$options))
   if (length(added)) options(stats::setNames(rep(list(NULL), length(added)), added))
   options(s$options)
@@ -412,29 +441,614 @@ assigned_names <- function(code) {
 # Timed repeats. Each repeat runs in a throwaway child of the scenario environment, so
 # a step like `x <- x + 1` does not change what later steps see, and starts from the
 # random-number state the captured run started from. Output is discarded and visible
-# values are not printed: the repeats time the computation.
-time_reps <- function(st, env, n, rng, mark = function(i) NULL) {
+# values are not printed: the repeats time the computation. Sinks and graphics devices
+# a repeat opens and leaves open, also by failing, are closed after it. A repeat that
+# fails, or that changes what later steps see (an object changed in place, a binding
+# made, replaced or removed in the scenario environment, an option, an environment
+# variable, the working directory, the colour palette), stops the repeats and none is
+# kept: they would not time what the captured run did, and more of them would change
+# more. What that repeat changed is put back first, as far as R allows (see
+# undo_repeat()). `state` is checked_state() after the captured run. Returns the
+# timings, or NULL and why the repeats stopped.
+time_reps <- function(st, env, n, rng, mark = function(i) NULL, state = NULL, a = list()) {
+  if (is.null(state)) state <- checked_state(env, a)
+  if (inherits(state, "error")) {
+    return(list(times = NULL, stopped = sprintf("not repeated: what it changes could not be checked (%s)",
+                                                cond_text(state, a))))
+  }
   exprs <- tryCatch(parse(text = st$code, keep.source = FALSE), error = function(e) expression())
   out <- matrix(NA_real_, n, 2L, dimnames = list(NULL, c("elapsed", "cpu")))
   null_con <- file(nullfile(), "w")
-  on.exit(close(null_con), add = TRUE)
+  on.exit(try(close(null_con), silent = TRUE), add = TRUE)
   grDevices::pdf(NULL)
   dev <- grDevices::dev.cur()
   on.exit(if (dev %in% grDevices::dev.list()) grDevices::dev.off(dev), add = TRUE)
+  sess <- session_now()
+  stopped <- function(why) list(times = NULL, stopped = paste0(why, undo_repeat(env, state, sess, a)))
   for (i in seq_len(n)) {
     mark(i)
     tenv <- new.env(parent = env)
     set_rng(rng)
+    # a step can close the device the repeats draw on
+    if (!dev %in% grDevices::dev.list()) {
+      grDevices::pdf(NULL)
+      dev <- grDevices::dev.cur()
+    }
+    grDevices::dev.set(dev)
+    devs <- grDevices::dev.list()
+    sinks <- sink.number()
+    messages_to <- sink.number(type = "message")
     sink(null_con)
     sink(null_con, type = "message")
     t0 <- proc.time()
-    try(suppressWarnings(suppressMessages(for (e in exprs) eval(e, tenv))), silent = TRUE)
+    # tryCatch(), not try(): try() formats the message, which can warn about its bytes
+    res <- tryCatch(suppressWarnings(suppressMessages({
+      for (e in exprs) eval(e, tenv)
+      NULL
+    })), error = function(err) err)
     dt <- proc.time() - t0
-    sink(type = "message")
-    sink()
+    while (sink.number() > sinks) sink()
+    if (messages_to == 2L) sink(type = "message") else
+      try(sink(getConnection(messages_to), type = "message"), silent = TRUE)
+    for (d in setdiff(grDevices::dev.list(), devs)) grDevices::dev.off(d)
+    if (inherits(res, "error")) {
+      return(stopped(sprintf("not timed: repeat %d failed (%s)", i, cond_text(res, a))))
+    }
     out[i, ] <- c(dt[["elapsed"]], dt[["user.self"]] + dt[["sys.self"]])
+    changed <- checked_changes(state, env, sess)
+    if (inherits(changed, "error")) {
+      return(stopped(sprintf("not timed: what repeat %d changed could not be checked (%s)", i, cond_text(changed, a))))
+    }
+    if (length(changed)) {
+      return(stopped(sprintf("not timed: repeat %d changed %s, which later steps use", i, paths_text(changed))))
+    }
+  }
+  list(times = out, stopped = NULL)
+}
+
+# What changed since `state` (shared_state()) and `sess` (session_now()) were taken, as
+# changes_since() and session_changed() report it, or the error that gave.
+checked_changes <- function(state, env, sess) {
+  seed <- get_rng()
+  on.exit(set_rng(seed), add = TRUE)
+  tryCatch(unique(c(changes_since(state, env), session_changed(sess))), error = function(e) e)
+}
+
+# What changed in the objects `state` (shared_state()) holds since it was taken: names
+# of the scenario environment made, removed or bound to other objects (rebound()), the
+# environments whose bindings changed, and the data.tables changed in place. The
+# objects are held, so no new walk is needed: a repeat cannot have changed in place an
+# object the step could not reach before, and one it made is its own.
+changes_since <- function(state, env) {
+  out <- rebound(state$top, read_env(env))
+  for (rec in state$envs) {
+    b <- read_env(rec$env)
+    fn <- vapply(b$values, is.function, NA, USE.NAMES = FALSE)
+    if (!same_values(rec$vals, b$values[!fn])) out[length(out) + 1L] <- rec$path
+  }
+  tb <- state$tables
+  for (i in seq_along(tb$path)) {
+    if (!identical(tb$snap[[i]], table_snapshot(tb$obj[[i]]))) out[length(out) + 1L] <- tb$path[i]
   }
   out
+}
+
+# Puts back what a stopped repeat changed, as far as R allows: the bindings of the
+# scenario environment and of the environments in `state` (checked_state() after the
+# captured run) as they were then, and the options, environment variables, working
+# directory and colour palette as in `sess` (session_now()). A data.table changed in
+# place cannot be put back, nor can a locked binding. Returns "", or what is left
+# changed, which later steps see.
+undo_repeat <- function(env, state, sess, a) {
+  try(session_back(sess), silent = TRUE)
+  try(put_back(env, state$top$names, state$top$values), silent = TRUE)
+  for (rec in state$envs) try(put_back(rec$env, rec$names, c(rec$vals, rec$funs)), silent = TRUE)
+  left <- checked_changes(state, env, sess)
+  if (inherits(left, "error")) return("; whether all it changed was put back could not be checked")
+  if (length(left)) sprintf("; %s could not be put back, and later steps see the change", paths_text(left)) else ""
+}
+
+# Binds the names in `values` (from read_env()) to those objects again where they are
+# bound to others now, and removes the names bound since that are not in `keep`.
+# What cannot be changed (a locked binding or environment), and a binding that could
+# not be read, are left as they are. Values are passed on, not kept in a variable: one
+# can be a missing argument, which R does not let a variable hold.
+put_back <- function(e, keep, values) {
+  added <- setdiff(ls(e, all.names = TRUE), keep)
+  if (length(added)) try(rm(list = added, envir = e), silent = TRUE)
+  nms <- names(values)
+  now <- tryCatch(mget(nms, envir = e, ifnotfound = list(unreadable)), error = function(err) NULL)
+  for (i in seq_along(values)) {
+    if (identical(values[[i]], unreadable) || (!is.null(now) && identical(now[[i]], values[[i]]))) next
+    try(assign(nms[i], values[[i]], envir = e), silent = TRUE)
+  }
+  invisible()
+}
+
+# What a repeat can change in the session besides the objects the scenario holds, of
+# what restore_state() puts back after a scenario.
+session_now <- function() {
+  list(options = options(), env = Sys.getenv(), wd = getwd(), palette = grDevices::palette())
+}
+
+# What changed since session_now() gave `s`, written as the code that reads it.
+session_changed <- function(s) {
+  out <- character()
+  op <- options()
+  if (!identical(op, s$options)) {
+    for (nm in union(names(s$options), names(op))) {
+      if (!identical(op[[nm]], s$options[[nm]])) out <- c(out, sprintf("getOption(\"%s\")", nm))
+    }
+  }
+  ev <- Sys.getenv()
+  if (!identical(ev, s$env)) {
+    nms <- union(names(s$env), names(ev))
+    was <- unclass(s$env)[nms]
+    is <- unclass(ev)[nms]
+    moved <- is.na(was) != is.na(is) | (!is.na(was) & !is.na(is) & was != is)
+    out <- c(out, sprintf("Sys.getenv(\"%s\")", nms[moved]))
+  }
+  if (!identical(getwd(), s$wd)) out <- c(out, "getwd()")
+  if (!identical(grDevices::palette(), s$palette)) out <- c(out, "palette()")
+  out
+}
+
+# Puts back what session_changed() reports, as restore_state() does.
+session_back <- function(s) {
+  if (!identical(options(), s$options)) {
+    added <- setdiff(names(options()), names(s$options))
+    if (length(added)) options(stats::setNames(rep(list(NULL), length(added)), added))
+    options(s$options)
+  }
+  if (!identical(Sys.getenv(), s$env)) {
+    added <- setdiff(names(Sys.getenv()), names(s$env))
+    if (length(added)) Sys.unsetenv(added)
+    do.call(Sys.setenv, as.list(s$env))
+  }
+  if (!identical(getwd(), s$wd)) try(setwd(s$wd), silent = TRUE)
+  if (!identical(grDevices::palette(), s$palette)) grDevices::palette(s$palette)
+  invisible()
+}
+
+# A condition's message as not_repeated shows it: valid UTF-8, paths and addresses
+# masked before it is cut to one line, so that no part of a path is left unmasked.
+cond_text <- function(cond, a) one_line(mask_volatile(message_of(cond), a))
+
+# Why a timed step must not be repeated, or NULL (`before` and `after` are
+# checked_state() before and after its captured run): it assigns outside its own
+# environment (`<<-`, assign() into another environment); what it can reach could not
+# be checked, or it can reach a data.table too large to check (reaches()); its
+# captured run changed in place an object later steps use; or a
+# function it called bound a name of the scenario environment to another object (with
+# `<<-` in a helper defined earlier) that the step's own code does not assign. Names
+# the captured run added (load(), say) are not counted, nor any name when the code
+# binds names it does not show (load(), or assign() with a computed name): a repeat
+# binds those in its own environment.
+repeat_risk <- function(code, before, after, a = list()) {
+  if (assigns_outside(code)) {
+    return("not repeated: it assigns outside its own environment (`<<-` or assign()), as a repeat would again")
+  }
+  for (s in list(before, after)) {
+    if (inherits(s, "error")) {
+      return(sprintf("not repeated: what it changes could not be checked (%s)", cond_text(s, a)))
+    }
+  }
+  big <- unique(c(before$too_large, after$too_large))
+  if (length(big) && reaches(code, unique(c(before$too_large_roots, after$too_large_roots)), after$top)) {
+    return(sprintf("not repeated: %s %s too large to check (a data.table over %s MB)", paths_text(big),
+                   if (length(big) > 1L) "are" else "is", format(after$max_bytes / 1e6)))
+  }
+  changed <- changed_in_place(before, after)
+  if (length(changed)) {
+    return(sprintf("not repeated: it changes %s in place, which a repeat would change again", paths_text(changed)))
+  }
+  own <- own_assignments(code)
+  moved <- if (!anyNA(own)) setdiff(rebound(before$top, after$top, added = FALSE), own)
+  if (length(moved)) {
+    sprintf("not repeated: a function it calls assigns %s (with `<<-`, say), as a repeat would again",
+            paths_text(moved))
+  }
+}
+
+# Whether code can reach what the scenario holds under `roots` (top-level names, from
+# shared_state()): it names one of them, or one of the scenario's own functions,
+# environments (R6 objects) or lists holding functions, any of which can reach every
+# object of the scenario. A package's functions cannot, unless the code hands them
+# the object. Code that does not parse is taken to reach everything.
+reaches <- function(code, roots, top) {
+  exprs <- tryCatch(parse(text = code, keep.source = FALSE), error = function(e) NULL)
+  if (is.null(exprs)) return(TRUE)
+  used <- unique(all.names(exprs))
+  if (any(roots %in% used)) return(TRUE)
+  own <- vapply(top$values, function(v) {
+    is.function(v) || is.environment(v) || isS4(v) || (is.list(v) && any(vapply(v, is.function, NA)))
+  }, NA, USE.NAMES = FALSE)
+  any(names(top$values)[own] %in% used)
+}
+
+# The name a call calls: `f` for f(x) and pkg::f(x), "" for (function(x) x)(1).
+call_name <- function(fn) {
+  if (is.name(fn)) return(as.character(fn))
+  if (is.call(fn) && length(fn) == 3L && as.character(fn[[1]])[1] %in% c("::", ":::")) return(as.character(fn[[3]]))
+  ""
+}
+
+# Does the code assign outside the environment it runs in: `<<-`, or assign(),
+# delayedAssign(), makeActiveBinding(), list2env(), rm() or remove() given another
+# environment? A function the code only defines runs nothing and is not looked into:
+# one it binds to a name, puts in a list (the methods of an R6 or Reference Class
+# class, whose methods set fields with `<<-`) or gives to `$methods()`. One it passes
+# on (to lapply(), as a tryCatch() handler) may run, and is.
+assigns_outside <- function(code) {
+  exprs <- tryCatch(parse(text = code, keep.source = FALSE), error = function(e) expression())
+  found <- FALSE
+  defines_function <- function(e) is.call(e) && identical(e[[1]], as.name("function"))
+  walk <- function(e) {
+    if (found || !is.call(e)) return(invisible())
+    fn <- e[[1]]
+    name <- call_name(fn)
+    if (name %in% c("<-", "=") && length(e) == 3L && defines_function(e[[3]])) return(invisible())
+    if (name == "list" || (is.call(fn) && length(fn) == 3L && identical(fn[[1]], as.name("$")) &&
+                           identical(fn[[3]], as.name("methods")))) {
+      lapply(as.list(e)[-1], function(x) if (!missing(x) && !defines_function(x)) walk(x))
+      return(invisible())
+    }
+    args <- names(e)[-1] %||% character()
+    elsewhere <- switch(name,
+      "<<-" = TRUE,
+      assign = , delayedAssign = any(c("envir", "pos", "assign.env") %in% args) || length(e) > 3L,
+      makeActiveBinding = TRUE,
+      list2env = "envir" %in% args || length(e) > 2L,
+      rm = , remove = any(c("envir", "pos") %in% args),
+      FALSE)
+    if (isTRUE(elsewhere)) {
+      found <<- TRUE
+      return(invisible())
+    }
+    if (is.call(fn)) walk(fn)
+    lapply(as.list(e)[-1], function(x) if (!missing(x)) walk(x))
+    invisible()
+  }
+  for (e in exprs) walk(e)
+  found
+}
+
+# The names the code binds itself in the environment it runs in, anywhere in it but in
+# the functions it defines and in local(): the targets of assignments (the root name of
+# `x$a <-`, `names(x) <-`, `x[i] <-` or `attr(x, "a") <-`), for-loop variables, and the
+# names given literally to assign(), delayedAssign() and rm(). NA when it calls load()
+# or data(), or gives assign() or delayedAssign() a name it computes
+# (`assign(nm, value)` in a loop): those bind names the code does not show.
+own_assignments <- function(code) {
+  exprs <- tryCatch(parse(text = code, keep.source = FALSE), error = function(e) expression())
+  out <- character()
+  unknown <- FALSE
+  root <- function(x) {
+    while (is.call(x) && length(x) >= 2L) x <- x[[2L]]
+    if (is.name(x) || (is.character(x) && length(x) == 1L)) as.character(x) else character()
+  }
+  strings <- function(x) {
+    if (is.character(x)) return(x)
+    if (is.call(x) && identical(x[[1L]], as.name("c"))) return(unlist(lapply(as.list(x)[-1L], strings)))
+    character()
+  }
+  walk <- function(e) {
+    if (!is.call(e)) return(invisible())
+    name <- call_name(e[[1L]])
+    if (name %in% c("function", "local", "quote", "bquote", "expression", "~")) return(invisible())
+    args <- as.list(e)[-1L]
+    tags <- names(args) %||% rep("", length(args))
+    found <- switch(name,
+      "<-" = , "=" = , "<<-" = , "%<>%" = root(e[[2L]]),
+      "%<-%" = all.names(e[[2L]]),  # zeallot: c(a, b) %<-% list(1, 2)
+      "for" = as.character(e[[2L]]),
+      assign = , delayedAssign = {
+        x <- if ("x" %in% tags) args[[match("x", tags)]] else if (any(tags == "")) args[[which(tags == "")[1L]]]
+        if (is.character(x)) x[1L] else {
+          unknown <<- TRUE
+          character()
+        }
+      },
+      rm = , remove = c(unlist(lapply(args[tags == ""], function(x) if (is.name(x)) as.character(x) else strings(x))),
+                        if ("list" %in% tags) strings(args[[match("list", tags)]])),
+      load = , data = {
+        unknown <<- TRUE
+        character()
+      },
+      character())
+    out <<- c(out, found)
+    lapply(args, function(x) if (!missing(x)) walk(x))
+    invisible()
+  }
+  for (e in exprs) walk(e)
+  if (unknown) NA_character_ else unique(out)
+}
+
+# shared_state(), or the error it gave, with the settings in `a` (the runner's
+# arguments). Reading the objects can run code (a lazy argument, see read_env()); the
+# random-number state is put back, so that it cannot move the stream later steps draw
+# from.
+checked_state <- function(env, a = list()) {
+  seed <- get_rng()
+  on.exit(set_rng(seed), add = TRUE)
+  tryCatch(shared_state(env, a$skip_classes %||% character(), max_bytes = a$state_max_bytes %||% 64e6,
+                        max_objects = a$state_max_objects %||% 1e5),
+           error = function(e) e)
+}
+
+# The objects later steps can reach that code can change in place, as they are now,
+# and the scenario environment's own bindings (`top`, from read_env()).
+# Environments (R6 and Reference Class objects among them, and the environments
+# closures keep their state in) are kept with the values bound in them, shared rather
+# than copied: R copies a value before changing it while another reference holds it,
+# so a value replaced or changed shows as a different value. data.tables, which their
+# package changes in place, are serialized, without the index a first filter adds (a
+# later filter only reuses it); one larger than `max_bytes` is listed in `too_large`
+# instead, as too costly to compare, with the top-level names it was found under in
+# `too_large_roots`. Environments and data.tables are matched between
+# two states by identity (`index`, `tables$index`), wherever they are found, so that a
+# new name for one (`alias <- counter`) cannot hide a change, and an object put in the
+# place of another (`dt <- dt[...]`, even when equal to it) is not taken for it.
+# Functions are not compared: R compiles a function into its own closure on its first
+# calls, and a Reference Class object copies a method into itself on its first use,
+# neither of which changes what a step sees. The objects are found among the scenario's
+# top-level objects and inside plain lists, S4 slots, attributes and such
+# environments, down to depth 3. Active bindings are not read; objects of
+# `skip_classes` (plots, model fits; data.tables apart), data frames and the global,
+# package and namespace environments are not looked into. Looking at more than
+# `max_objects` bindings and objects is an error: what a step changes then could not
+# be checked in good time.
+shared_state <- function(env, skip_classes = character(), max_bytes = 64e6, max_objects = 1e5) {
+  # what this call collects: the functions that collect it are defined once, at the
+  # top level, as R compiles a function anew for each call that creates it
+  cx <- new.env(parent = emptyenv())
+  cx$env <- env
+  cx$skip <- skip_classes
+  cx$max_bytes <- max_bytes
+  cx$max_objects <- max_objects
+  cx$left <- max_objects
+  # records by number: a list held here would be copied as each one is added
+  cx$envs <- new.env(hash = TRUE, parent = emptyenv())
+  cx$n_envs <- 0L
+  cx$index <- obj_index()
+  cx$tables <- new.env(hash = TRUE, parent = emptyenv())
+  cx$n_tables <- 0L
+  cx$tindex <- if (has_hashtab) obj_index()
+  cx$too_large <- character()
+  cx$too_large_roots <- character()
+  top <- read_env(env, sorted = TRUE)
+  spend(cx, length(top$names))
+  nms <- names(top$values)
+  for (i in can_hold(top$values)) {
+    cx$root <- nms[i]
+    visit(top$values[[i]], nms[i], 0L, cx)
+  }
+  envs <- unname(mget(as.character(seq_len(cx$n_envs)), envir = cx$envs))
+  tables <- unname(mget(as.character(seq_len(cx$n_tables)), envir = cx$tables))
+  list(top = top, envs = envs, index = cx$index,
+       tables = list(path = vapply(tables, `[[`, "", "path"), obj = lapply(tables, `[[`, "obj"),
+                     snap = lapply(tables, `[[`, "snap"), index = cx$tindex),
+       too_large = cx$too_large, too_large_roots = unique(cx$too_large_roots), max_bytes = max_bytes)
+}
+
+# For shared_state(): `k` more bindings and objects looked at, an error past the cap.
+spend <- function(cx, k) {
+  cx$left <- cx$left - k
+  if (cx$left < 0) {
+    stop(sprintf("it can reach more than %s objects", format(cx$max_objects, scientific = FALSE)), call. = FALSE)
+  }
+}
+
+# Which of `values` can hold an environment or a data.table (lists, functions,
+# environments, S4 objects, objects with attributes), the functions (`fn`) last: an
+# environment that both an object and a function lead to is found at the object's,
+# plainer path.
+can_hold <- function(values, fn = vapply(values, is.function, NA, USE.NAMES = FALSE)) {
+  can <- vapply(values, function(v) is.recursive(v) || isS4(v) || !is.null(attributes(v)), NA, USE.NAMES = FALSE)
+  c(which(can & !fn), which(fn))
+}
+
+# Environments shared_state() does not look into: the scenario's own (its bindings are
+# `top`), the global and base environments, namespaces, and the environments on the
+# search path (attached packages). A `name` attribute alone does not make one.
+system_env <- function(e, cx) {
+  if (identical(e, cx$env) || identical(e, globalenv()) || identical(e, emptyenv()) ||
+      identical(e, baseenv()) || isNamespace(e)) return(TRUE)
+  nm <- attr(e, "name", exact = TRUE)
+  is.character(nm) && length(nm) == 1L && nm %in% search() && identical(as.environment(nm), e)
+}
+
+# shared_state()'s walk: records the environments and data.tables `x` holds, at `path`.
+visit <- function(x, path, depth, cx) {
+  if (depth > 3L) return(invisible())
+  if (inherits(x, "data.table")) return(visit_table(x, path, cx))
+  if (inherits(x, cx$skip)) return(invisible())
+  if (is.function(x)) {
+    e <- environment(x)
+    if (!is.null(e)) visit_env(e, path, depth, cx, " (its environment)")
+    return(invisible())
+  }
+  if (is.environment(x)) {
+    # a Reference Class object is an S4 object holding its environment
+    visit_env(if (typeof(x) == "environment") x else as.environment(x), path, depth, cx)
+    return(invisible())
+  }
+  if (is.data.frame(x)) return(invisible())
+  if (is.list(x) && length(x)) {
+    # elements that can hold an environment or a data.table; not plain vectors with
+    # attributes, which a long list can hold many of
+    look <- which(vapply(x, is.recursive, NA, USE.NAMES = FALSE) | vapply(x, isS4, NA, USE.NAMES = FALSE))
+    spend(cx, length(look))
+    nms <- names(x)
+    for (i in look) {
+      el <- if (!is.null(nms) && !is.na(nms[i]) && nzchar(nms[i])) paste0(path, "$", nms[i]) else
+        paste0(path, "[[", i, "]]")
+      visit(x[[i]], el, depth + 1L, cx)
+    }
+  }
+  # S4 slots, which R keeps as attributes, and other attributes
+  at <- attributes(x)
+  at <- at[!names(at) %in% c("names", "dim", "dimnames", "class", "row.names", "levels", "tsp", "comment",
+                             "srcref", "srcfile", "wholeSrcref")]
+  for (k in seq_along(at)) {
+    if (!is.recursive(at[[k]]) && !isS4(at[[k]]) && is.null(attributes(at[[k]]))) next
+    spend(cx, 1L)
+    nm <- names(at)[k]
+    visit(at[[k]], if (isS4(x)) paste0(path, "@", nm) else sprintf("attr(%s, \"%s\")", path, nm), depth + 1L, cx)
+  }
+  invisible()
+}
+
+# An environment is looked at once, however many functions share it (the methods of an
+# R6 object, the functions of a package); one not looked into (system_env()) is noted
+# under 0. `suffix` is added to `path` for one that is recorded.
+visit_env <- function(e, path, depth, cx, suffix = "") {
+  if (!is.na(cx$index$get(e))) return(invisible())  # a cycle, or seen before
+  if (system_env(e, cx)) {
+    cx$index$set(e, 0L)
+    return(invisible())
+  }
+  path <- paste0(path, suffix)
+  b <- read_env(e)
+  spend(cx, 1L + length(b$names))
+  fn <- vapply(b$values, is.function, NA, USE.NAMES = FALSE)
+  n <- cx$n_envs <- cx$n_envs + 1L
+  assign(as.character(n), list(env = e, path = path, names = b$names, vals = b$values[!fn], funs = b$values[fn]),
+         envir = cx$envs)
+  cx$index$set(e, n)
+  nms <- names(b$values)
+  # a function bound here is visited for the environment it keeps its state in
+  for (i in can_hold(b$values, fn)) visit(b$values[[i]], paste0(path, "$", nms[i]), depth + 1L, cx)
+}
+
+visit_table <- function(x, path, cx) {
+  k <- if (!is.null(cx$tindex)) cx$tindex$get(x) else NA_integer_
+  if (!is.na(k)) {  # found before, under another name
+    if (k == 0L) cx$too_large_roots <- c(cx$too_large_roots, cx$root)
+    return(invisible())
+  }
+  spend(cx, 1L)
+  if (as.numeric(utils::object.size(x)) > cx$max_bytes) {
+    cx$too_large <- c(cx$too_large, path)
+    cx$too_large_roots <- c(cx$too_large_roots, cx$root)
+    if (!is.null(cx$tindex)) cx$tindex$set(x, 0L)
+    return(invisible())
+  }
+  n <- cx$n_tables <- cx$n_tables + 1L
+  assign(as.character(n), list(path = path, obj = x, snap = table_snapshot(x)), envir = cx$tables)
+  if (!is.null(cx$tindex)) cx$tindex$set(x, n)
+  invisible()
+}
+
+# A data.table's contents, serialized without the index a first filter adds, with the
+# environments it holds left out, and with its attributes in the order of their names:
+# an equal table R made with them in another order (`dt[order(x)]` on a keyed table
+# already in that order) gives the same snapshot. The row names are read as R keeps
+# them, so that they are not expanded to one number per row.
+table_snapshot <- function(x) {
+  rows <- .row_names_info(x, 0L)
+  attr(x, "row.names") <- NULL
+  attr(x, "index") <- NULL
+  at <- attributes(x)
+  attributes(x) <- NULL
+  serialize(list(x, at[order(names(at), method = "radix")], rows), NULL,
+            refhook = function(e) "pkgdossier:environment")
+}
+
+# What a binding that could not be read holds in a state.
+unreadable <- structure(list(), class = "pkgdossier_unreadable")
+
+# An environment's bindings: `names`, every name bound in it, and `values`, the values
+# of those that are not active bindings (which are not called), shared rather than
+# copied. Reading a promise forces it: an argument a closure has not used yet is
+# evaluated now. When one fails (a default that stops), the values are read one at a
+# time, so that only that one is left out, as `unreadable`; R warns as it forces such a
+# promise again, which says nothing about the step. The names come in the order R
+# keeps them, which can change only as names are added or removed (same_values()
+# matches values by name), or, `sorted`, in C's order: shared_state() sorts the
+# scenario's own names, so that the paths it gives do not depend on how R stores
+# them, but not those of every environment it reads, which would take time. names()
+# is faster than ls(), but a class (an R6 object's) can give it a method.
+read_env <- function(e, sorted = FALSE) {
+  nms <- if (is.object(e)) ls(e, all.names = TRUE, sorted = FALSE) else names(e)
+  if (sorted && length(nms) > 1L) nms <- sort(nms, method = "radix")
+  active <- vapply(nms, bindingIsActive, NA, env = e, USE.NAMES = FALSE)
+  plain <- nms[!active]
+  values <- tryCatch(suppressWarnings(mget(plain, envir = e)), error = function(err) NULL)
+  if (is.null(values)) {
+    values <- lapply(plain, function(nm) {
+      tryCatch(suppressWarnings(get(nm, envir = e, inherits = FALSE)), error = function(err) unreadable)
+    })
+    names(values) <- plain
+  }
+  list(names = nms, values = values)
+}
+
+# Objects looked up by identity (the object itself, not one equal to it) in constant
+# time, in a hash table where R has one (4.2.0 and later). Before that, environments
+# are keyed by their addresses, and other objects cannot be looked up: obj_index() is
+# then used for environments only.
+obj_index <- function() {
+  if (has_hashtab) {
+    h <- utils::hashtab("address")
+    gethash <- utils::gethash
+    sethash <- utils::sethash
+    return(list(get = function(x) gethash(h, x, NA_integer_), set = function(x, i) sethash(h, x, i)))
+  }
+  h <- new.env(hash = TRUE, parent = emptyenv())
+  list(get = function(e) h[[format.default(e)]] %||% NA_integer_,
+       set = function(e, i) assign(format.default(e), i, envir = h))
+}
+has_hashtab <- getRversion() >= "4.2.0"
+
+# Names of the scenario environment bound to other objects in `now` than in `then`
+# (both from read_env()) and, with `added`, those bound in only one of them.
+rebound <- function(then, now, added = TRUE) {
+  common <- intersect(names(then$values), names(now$values))
+  i <- match(common, names(then$values))
+  j <- match(common, names(now$values))
+  same <- vapply(seq_along(common), function(k) identical(then$values[[i[k]]], now$values[[j[k]]]), NA)
+  out <- common[!same]
+  if (added) out <- c(setdiff(now$names, then$names), setdiff(then$names, now$names), out)
+  out
+}
+
+# Paths whose object is the one it was and whose contents changed: an environment or a
+# data.table found again by identity, wherever it is now (not one put in its place, as
+# `dt <- dt[...]` does). Before R 4.2.0 a data.table is looked for at the same path, and
+# taken for the same object when it is identical() to it. `before` and `after` are
+# shared_state() results; the paths are those in `before`.
+changed_in_place <- function(before, after) {
+  out <- character()
+  for (b in before$envs) {
+    j <- after$index$get(b$env)
+    if (!is.na(j) && j > 0L && !same_values(b$vals, after$envs[[j]]$vals)) out[length(out) + 1L] <- b$path
+  }
+  bt <- before$tables
+  for (i in seq_along(bt$path)) {
+    j <- if (!is.null(after$tables$index)) after$tables$index$get(bt$obj[[i]]) else {
+      k <- match(bt$path[i], after$tables$path)
+      if (!is.na(k) && identical(bt$obj[[i]], after$tables$obj[[k]])) k else NA_integer_
+    }
+    if (!is.na(j) && j > 0L && !identical(bt$snap[[i]], after$tables$snap[[j]])) out[length(out) + 1L] <- bt$path[i]
+  }
+  out
+}
+
+# Whether two lists of an environment's values (from read_env()) hold the same objects
+# under the same names, in whatever order.
+same_values <- function(x, y) {
+  identical(x, y) || (length(x) == length(y) && identical(x, y[names(x)]))
+}
+
+paths_text <- function(p, max = 3L) {
+  shown <- paste0("`", utils::head(p, max), "`", collapse = ", ")
+  if (length(p) > max) sprintf("%s and %d more", shown, length(p) - max) else shown
+}
+
+one_line <- function(s, n = 100L) {
+  s <- gsub("\\s+", " ", trimws(s))
+  if (nchar(s) > n) paste0(substr(s, 1L, n - 3L), "...") else s
 }
 
 empty_values <- function() {

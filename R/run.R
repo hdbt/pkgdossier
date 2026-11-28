@@ -15,11 +15,56 @@
 #' `reseed` says, and timed repeats start from the random-number state of the step's
 #' captured run.
 #'
+#' A timed repeat runs in a throwaway child of the scenario's environment, so a step
+#' that assigns (`x <- x + 1`) is repeated without changing what later steps see. A
+#' step is not repeated when each repeat would change again what later steps see: when
+#' its captured run changed in place an object later steps use (an environment, an R6
+#' or Reference Class object, the state a closure keeps, a data.table), when it
+#' assigns outside its own environment (`<<-`, or `assign()` into another one, also in
+#' a function it passes on, to `lapply()` or as a condition handler), or when a
+#' function it calls bound one of the scenario's names to another object (a helper
+#' from an earlier step that uses `<<-`). Calling methods that only read an object, or
+#' filtering a data.table (which adds an index to it), is not a change; reading that
+#' records something in the object is (a memoised function's cache notes when it was
+#' read). Once a repeat fails, or changes such an object, the scenario's bindings, an
+#' option, an environment variable, the working directory or the colour palette, the
+#' repeats stop, none is kept, and what that repeat changed is put back. Such a step
+#' is timed by its captured runs under both versions, too few timings to be labelled
+#' `slower` or `faster`, and the comparison says why (`not_repeated`).
+#'
+#' The check looks at the scenario's objects and at what they hold, in lists, S4
+#' slots, attributes and environments, three levels down. It does not look into
+#' objects of the dossier's `skip_classes` (data.tables apart), data frames, the
+#' global environment or packages (their namespaces and attached environments), and
+#' it does not compare functions. A step whose change it cannot see is repeated, and
+#' makes the change again: in such an object, in one nested deeper, in a data frame
+#' changed in place by `data.table::set()`, behind an external pointer (an xml2
+#' document), or outside R (rows written to a database). A data.table changed in
+#' place by a repeat cannot be put back: that step's `not_repeated` says later steps
+#' see the change. A data.table larger than 64 MB is not checked: a timed step that
+#' names it, or names one of the scenario's own functions, environments or lists of
+#' functions (which can reach it), is not repeated. While the scenario holds more than
+#' 100,000 objects and bindings to look at, no timed step is repeated, as what it
+#' changes is not checked. The check reads every binding, so an argument
+#' that a function factory has not used yet, or a binding made with
+#' `delayedAssign()`, is evaluated at the next timed step rather than when it is
+#' first used: with the values of that time, and with what it prints going to the
+#' run's log.
+#'
 #' Scenarios run one after another in the same process, but each starts from the
 #' same session state: options, attached packages, environment variables, the
 #' colour palette, the random-number kind and the working directory that one
 #' scenario sets are put back before the next. Graphics parameters cannot leak (each
-#' step draws on its own device); namespaces a scenario loads stay loaded.
+#' step draws on its own device); namespaces a scenario loads stay loaded. The
+#' packages that the scenarios' code names (in `library()`, `require()`,
+#' `requireNamespace()`, `loadNamespace()` or `pkg::f`, in steps that run or in the
+#' `eval` conditions of chunks) are loaded before the first scenario, so the options
+#' they set as they load (data.table's `datatable.verbose`) are part of that state; an
+#' option a scenario sets for a package before loading it (`java.parameters` for
+#' rJava) then comes too late. Each such load is watched like a step: when a package
+#' hangs (past `step_timeout`) or crashes R as it loads, the run starts again without
+#' loading it beforehand. A package that only a function the code calls loads stays
+#' loaded after its scenario without those options, and can fail in later scenarios.
 #'
 #' Paths and memory addresses change from run to run: in what a step prints, warns
 #' or returns as text, the session's temporary folder is written `<tempdir>`, the
@@ -31,7 +76,8 @@
 #' its value, or keeps in a variable, is left out of its printed output and numbers:
 #' it differs in every run, and the runner times each step itself. One printed inside
 #' another object or with an explicit `print()`, and output a package prints about its
-#' own timings, still differ, and the step is reported as unstable.
+#' own timings, still differ between runs: those lines are left out of the comparison
+#' of the versions, and the step is reported as unstable (see [compare_runs()]).
 #'
 #' Vignette scenarios run from a fresh copy of the baseline's `vignettes/` folder, so
 #' code that reads a file shipped next to the vignette finds it; scenario-file
@@ -114,6 +160,9 @@ run_scenarios <- function(d, force = FALSE, timeout = Inf, step_timeout = 300, w
   libpaths <- shared_libpaths(d, ctx)
   missing <- missing_packages(scenarios, d$pkg, c(vers$base$lib, libpaths))
   if (length(missing)) say(missing_message(missing), quiet = quiet)
+  # the runner loads these before the first scenario, so that the options they set as
+  # they load are part of the state every scenario starts from
+  preload <- setdiff(scenario_packages(scenarios, run = TRUE), c(d$pkg, "base"))
   needs_vignette_dir <- any(vapply(scenarios, function(s) identical(s$workdir, "vignettes"), logical(1)))
   # per version, the versions of what it and its scenarios load (and the runner's
   # evaluate), from wherever they are loaded: upgrading a dependency reruns the runs
@@ -153,7 +202,7 @@ run_scenarios <- function(d, force = FALSE, timeout = Inf, step_timeout = 300, w
       label = plan$run[i], reps = d$reps, seed = d$seed, reseed = d$reseed,
       scenarios = normalizePath(scen_file, winslash = "/"), width = d$width, language = d$language,
       skip_classes = d$skip_classes, dpi = d$dpi, identity = v$identity, setup = v$setup,
-      scenario_hash = scen_hash, deps = d$deps, packages = used[[plan$role[i]]],
+      scenario_hash = scen_hash, deps = d$deps, packages = used[[plan$role[i]]], preload = preload,
       r = R.version.string, platform = R.version$platform,
       step_timeout = step_timeout, workers = as.integer(workers),
       host_tempdir = normalizePath(tempdir(), winslash = "/")
@@ -217,7 +266,8 @@ run_scenarios <- function(d, force = FALSE, timeout = Inf, step_timeout = 300, w
   load_after <- machine_load()
   write_rds_atomic(list(plan = plan, reps = d$reps, order = d$order, recipe = run_recipe(d),
                         load_before = load_before, load_after = load_after, scenario_hash = scen_hash,
-                        missing = missing, workers = max(c(1L, plan$workers), na.rm = TRUE)),
+                        missing = missing, workers = max(c(1L, plan$workers), na.rm = TRUE),
+                        runner = runner_md5),
                    work_path(d, "runs", "runs.rds"))
   invisible(plan)
 }
@@ -254,6 +304,19 @@ run_recipe <- function(d) {
       "deps", "deps_repos", "deps_date")]
 }
 
+# The packages the scenarios' code names (library(), requireNamespace(), pkg::f), each
+# once, in the order they are first named. With `run`, only the code that can run: the
+# steps that are not eval = FALSE, and the `eval` conditions that decide whether a
+# chunk runs, which the runner evaluates in the scenario.
+scenario_packages <- function(scenarios, run = FALSE) {
+  unique(as.character(unlist(lapply(scenarios, function(sc) {
+    steps <- if (run) Filter(function(st) isTRUE(st$eval), sc$steps) else sc$steps
+    lapply(steps, function(st) {
+      c(code_packages(paste(st$code, collapse = "\n")), if (run && !is.null(st$eval_expr)) code_packages(st$eval_expr))
+    })
+  }))))
+}
+
 # Package -> version for everything one version of the package and the scenarios
 # load, recursively, and evaluate (which the runner captures with), as found in the
 # library paths the runs use (the first library holding a package wins, as for
@@ -266,9 +329,7 @@ dependency_versions <- function(v, scenarios, pkg, libpaths) {
   dd <- if (file.exists(f)) read_desc(f) else list()
   direct <- rbind(dep_table(dd$Depends), dep_table(dd$Imports), dep_table(dd$LinkingTo),
                   dep_table(dd$Suggests))$name
-  used <- unlist(lapply(scenarios, function(sc) {
-    lapply(sc$steps, function(st) code_packages(paste(st$code, collapse = "\n")))
-  }))
+  used <- scenario_packages(scenarios)
   direct <- intersect(setdiff(unique(c(direct, used, "evaluate")), c("R", pkg)), rownames(ip))
   all <- unique(c(direct, unlist(tools::package_dependencies(direct, db = ip,
     which = c("Depends", "Imports", "LinkingTo"), recursive = TRUE), use.names = FALSE)))
@@ -311,7 +372,8 @@ copy_vignette_dir <- function(unpacked, dest) {
 
 # Runs the runner for each job in a background R process, `workers` at a time, and
 # watches their logs. The runner writes "<scenario>/<step>: starting" before a step
-# and ": finished" after it; a step running longer than step_timeout gets its
+# and ": finished" after it (and the same around "(preload)/<package>", each package
+# it loads before the scenarios); a step running longer than step_timeout gets its
 # process stopped and the run started again, from a fresh run folder, with that step
 # listed in args$timed_out, which the runner records as an error without running
 # it. A process that dies in a step is started again the same way, with the step in
@@ -510,7 +572,8 @@ current_step <- function(log) log_position(log)$step
 
 # Where the runner is, from its log: the step it is in (NULL between steps), the
 # execution within it ("<step> starting" for the captured run, "<step> repeat 2" for
-# a timed repeat), and how many steps it has finished.
+# a timed repeat), and how many steps it has finished (a package it loads before the
+# scenarios is watched as a step, but not counted).
 log_position <- function(log) {
   none <- list(step = NULL, exec = NULL, done = 0L)
   if (!file.exists(log)) return(none)
@@ -518,7 +581,7 @@ log_position <- function(log) {
   marks <- regmatches(lines, regexec("^\\[[^]]*\\] (\\S+): (starting|finished|repeat [0-9]+)$", lines, perl = TRUE))
   marks <- marks[lengths(marks) == 3L]
   if (!length(marks)) return(none)
-  done <- sum(vapply(marks, function(m) m[3] == "finished", logical(1)))
+  done <- sum(vapply(marks, function(m) m[3] == "finished" && !startsWith(m[2], "(preload)/"), logical(1)))
   last <- marks[[length(marks)]]
   if (last[3] == "finished") return(list(step = NULL, exec = NULL, done = done))
   list(step = last[2], exec = paste(last[2], last[3]), done = done)

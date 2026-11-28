@@ -64,8 +64,8 @@ baseline's vignettes, its help-page examples, and scenario files written with
 refusing binary builds, and records their provenance. `run_scenarios()` runs every
 scenario under each version in a fresh process launched with `callr` [@callr],
 capturing each step with `evaluate` [@evaluate]; the versions run twice each in
-ABBA order, so steps whose results differ between two runs of the same version are
-found and set aside rather than reported as changes. Values that differ from run to
+ABBA order, so what differs between two runs of the same version is found and set
+aside, by the same rules, rather than reported as a change. Values that differ from run to
 run for reasons unrelated to the package (temporary paths, memory addresses,
 `system.time()` output) are masked, numbers are compared with a relative tolerance,
 and printed output whose only change is digits within that tolerance is not

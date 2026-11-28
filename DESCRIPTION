@@ -28,8 +28,10 @@ Imports:
     tools,
     utils
 Suggests:
+    data.table,
     png,
     ps,
+    R6,
     rmarkdown,
     testthat (>= 3.1.7),
     withr

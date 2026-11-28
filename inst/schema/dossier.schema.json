@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "pkgdossier/dossier.schema.json",
   "title": "pkgdossier comparison",
-  "description": "What write_dossier_json() writes: the comparison of a package's baseline and candidate versions. Fields not listed here may be present. Missing values are null.",
+  "description": "What write_dossier_json() writes: the comparison of a package's baseline and candidate versions. Fields not listed here may be present. Missing values are null. JSON has no infinite numbers: in the rows of a step's values they are the strings \"Inf\" and \"-Inf\", elsewhere null.",
   "type": "object",
   "required": [
     "schema",
@@ -459,6 +459,10 @@
         },
         "pkgdossier_version": {
           "type": "string"
+        },
+        "timing_not_repeated": {
+          "description": "Timed steps not repeated (see not_repeated on the steps).",
+          "type": "integer"
         }
       }
     },
@@ -586,6 +590,95 @@
         "type": "array",
         "items": {
           "type": "string"
+        }
+      }
+    },
+    "noise_side": {
+      "description": "What differs between the two runs of one version, by the rules used between versions; null when they agree.",
+      "type": [
+        "object",
+        "null"
+      ],
+      "properties": {
+        "outcome": {
+          "description": "False when the two runs disagree on whether the step errors, runs or runs to its end (outcome_why says which); nothing in the step is then compared.",
+          "type": "boolean"
+        },
+        "outcome_why": {
+          "description": "When outcome is false: \"errors\" (one run errors and the other does not), \"runs\" (one run runs the step and the other does not) or \"ends\" (both error, but one does not run to its end: R stopped, a time limit, or pkgdossier could not capture the step). Null otherwise.",
+          "enum": [
+            "errors",
+            "runs",
+            "ends",
+            null
+          ]
+        },
+        "console": {
+          "description": "Console lines that differ between the two runs.",
+          "$ref": "#/$defs/strings"
+        },
+        "n_console": {
+          "description": "How many console lines differ: a line whose numbers move is one line.",
+          "type": "integer"
+        },
+        "console_unpaired": {
+          "description": "Those of them that are not just the other run's line with other numbers.",
+          "$ref": "#/$defs/strings"
+        },
+        "printed": {
+          "description": "Lines of the printed value that differ between the two runs.",
+          "$ref": "#/$defs/strings"
+        },
+        "n_printed": {
+          "description": "How many lines of the printed value differ: a line whose numbers move is one line.",
+          "type": "integer"
+        },
+        "printed_unpaired": {
+          "description": "Those of them that are not just the other run's line with other numbers.",
+          "$ref": "#/$defs/strings"
+        },
+        "values": {
+          "description": "Paths of the numbers and short strings that differ.",
+          "$ref": "#/$defs/strings"
+        },
+        "value_runs": {
+          "description": "Those that both runs have, as [path, first run, second run]; an infinite number is null here.",
+          "type": "array"
+        },
+        "elements": {
+          "description": "Element paths that only one run has.",
+          "$ref": "#/$defs/strings"
+        },
+        "warnings": {
+          "description": "Warning messages that only one run gives.",
+          "$ref": "#/$defs/strings"
+        },
+        "n_warnings": {
+          "description": "How many warnings differ: a warning whose numbers move (gone in one run, new in the other in the same form) is one warning.",
+          "type": "integer"
+        },
+        "classes": {
+          "description": "Messages of errors and warnings whose condition class differs.",
+          "$ref": "#/$defs/strings"
+        },
+        "plot": {
+          "description": "The drawing differs.",
+          "type": "boolean"
+        },
+        "plot_count": {
+          "description": "The number of images differs.",
+          "type": "boolean"
+        },
+        "plot_images": {
+          "description": "The images whose drawing differs, by their place in the step's images (1 for the first).",
+          "type": "array",
+          "items": {
+            "type": "integer"
+          }
+        },
+        "error": {
+          "description": "Both runs error, with different messages.",
+          "type": "boolean"
         }
       }
     },
@@ -724,16 +817,28 @@
               "type": "number"
             },
             "changed": {
+              "description": "The numbers that moved, as [path, baseline number, candidate number]; an infinite number is the string \"Inf\" or \"-Inf\".",
               "type": "array"
             },
             "text_changed": {
+              "description": "The short strings that changed, as [path, baseline text, candidate text].",
               "type": "array"
             },
             "only_base": {
+              "description": "The numbers and short strings only the baseline has, as [path, number, text] (the number null for a string, the text null for a number); an infinite number is the string \"Inf\" or \"-Inf\".",
               "type": "array"
             },
             "only_cand": {
+              "description": "The same for the candidate.",
               "type": "array"
+            },
+            "n_unstable": {
+              "description": "Values left out because the two runs of a version disagree on them.",
+              "type": "integer"
+            },
+            "n_some_runs": {
+              "description": "Values that moved between some runs of the two versions but not between others, counted as unchanged.",
+              "type": "integer"
             }
           }
         },
@@ -786,6 +891,10 @@
             },
             "cand": {
               "$ref": "#/$defs/strings"
+            },
+            "unstable": {
+              "description": "The drawing or the number of images differs between the two runs of a version (noise plot_images says which images differ); what differs is not compared.",
+              "type": "boolean"
             }
           }
         },
@@ -794,6 +903,38 @@
         },
         "news_functions": {
           "$ref": "#/$defs/strings"
+        },
+        "noise": {
+          "description": "What differs between the two runs of each version (null for a version whose runs agree), by the rules used between versions. It is left out of the comparison of the versions; when outcome is false, nothing in the step is compared.",
+          "type": "object",
+          "properties": {
+            "base": {
+              "$ref": "#/$defs/noise_side"
+            },
+            "cand": {
+              "$ref": "#/$defs/noise_side"
+            }
+          }
+        },
+        "not_repeated": {
+          "description": "Why a timed step was not repeated under each version (null when it was): it changes in place an object later steps use or assigns outside its environment, what it changes could not be checked, or a repeat failed or changed such an object. Both versions are then timed by their captured runs.",
+          "type": "object",
+          "properties": {
+            "base": {
+              "$ref": "#/$defs/maybe_string"
+            },
+            "cand": {
+              "$ref": "#/$defs/maybe_string"
+            }
+          }
+        },
+        "transcript_noise_only": {
+          "description": "Every changed console line differs between the two runs of a version.",
+          "type": "boolean"
+        },
+        "printed_noise_only": {
+          "description": "Every changed line of the printed value differs between the two runs of a version.",
+          "type": "boolean"
         }
       }
     },

@@ -84,8 +84,10 @@ user-facing code under both versions and reports, step by step, what changed:
 
 - Both versions are built from source, installed in their own libraries and run in
   fresh R processes, twice each in the order baseline, candidate, candidate,
-  baseline. A step whose results differ between two runs of the same version is set
-  aside as unstable rather than reported as a change.
+  baseline. What differs between two runs of the same version is set aside as
+  unstable rather than reported as a change, and the rest of the step is compared.
+  When one run errors and the other does not (or one does not run the step, or does
+  not run it to its end), nothing in the step is compared.
 - Values that change from run to run for reasons unrelated to the package, such as
   temporary paths and memory addresses, are masked. Numbers are compared with a
   relative tolerance, and printed output whose only change is digits within it is

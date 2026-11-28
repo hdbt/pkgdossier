@@ -13,8 +13,9 @@
 }
 \value{
 A data frame with one row per step: \code{scenario}, \code{step},
-\code{label}, \code{status} (\code{"same"}, \code{"changed"}, \code{"unstable"}, \code{"error_new"},
-\code{"error_fixed"}, \code{"error_both"} or \code{"not_run"}), \code{kinds} (the kinds of
+\code{label}, \code{status} (\code{"same"}, \code{"changed"}, \code{"unstable"} (its only difference is
+that the two runs of a version disagree; see "Determinism" in \code{\link[=compare_runs]{compare_runs()}}),
+\code{"error_new"}, \code{"error_fixed"}, \code{"error_both"} or \code{"not_run"}), \code{kinds} (the kinds of
 difference, comma separated), \code{n} (number of differences), \code{news} (number of
 candidate NEWS bullets naming a function the step uses), and the median elapsed
 seconds under each version.

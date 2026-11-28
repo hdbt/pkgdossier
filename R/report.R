@@ -81,8 +81,15 @@ write_dossier_html <- function(x, dir, notes = NULL) {
 #'   `-` or `+`), `values` (numbers compared, changed, tiny, only on one side),
 #'   `struct` (element paths only in one version), `time` (median, min, max and
 #'   number of timings per version), `plot` (whether the images differ, and the
-#'   image files relative to the work folder), `news` (candidate NEWS bullets) and
-#'   `news_functions` (the package functions the step uses).
+#'   image files relative to the work folder), `news` (candidate NEWS bullets),
+#'   `news_functions` (the package functions the step uses), `unstable` and `noise`
+#'   (whether and where the two runs of each version disagree: those parts are not
+#'   compared, or the whole step when the runs disagree on whether it errors, runs or
+#'   runs to its end) and `not_repeated` (why a timed step was not repeated under a
+#'   version).
+#'
+#' Missing values are `null`. JSON has no infinite numbers: in the rows of a step's
+#' `values` they are the strings `"Inf"` and `"-Inf"`, elsewhere `null`.
 #'
 #' @param x An `pkgdossier_comparison` from [compare_runs()].
 #' @param path File to write; its folder is created if needed.
@@ -113,6 +120,12 @@ write_dossier_json <- function(x, path) {
 # even with one element (I() stops jsonlite from unboxing them).
 dossier_data <- function(x, plot_path) {
   arr <- function(v) I(as.character(unlist(v %||% character())))
+  # JSON has no infinite numbers, and null means NA: in the rows of values the report
+  # shows (changed, only_base, only_cand), they are written as the strings "Inf" and
+  # "-Inf"
+  inf_text <- function(rows) lapply(rows, function(r) lapply(r, function(v) {
+    if (is.numeric(v) && length(v) == 1L && is.infinite(v)) (if (v > 0) "Inf" else "-Inf") else v
+  }))
   scen <- lapply(x$scenarios, function(s) {
     steps <- lapply(s$steps, function(st) {
       for (side in c("base", "cand")) {
@@ -125,6 +138,22 @@ dossier_data <- function(x, plot_path) {
       st$news <- arr(st$news)
       st$news_functions <- arr(st$news_functions)
       if (!is.null(st$struct)) st$struct <- lapply(st$struct, arr)
+      for (f in c("changed", "only_base", "only_cand")) {
+        if (!is.null(st$values[[f]])) st$values[[f]] <- inf_text(st$values[[f]])
+      }
+      for (side in names(st$noise)) {
+        if (is.null(st$noise[[side]])) next
+        for (f in c("console", "console_unpaired", "printed", "printed_unpaired", "values", "elements", "warnings",
+                    "classes")) {
+          st$noise[[side]][[f]] <- arr(st$noise[[side]][[f]])
+        }
+        # the images whose drawing differs between the runs (1 for the first), as
+        # integers and an array even with one; absent in comparisons made before images
+        # were told apart
+        if (!is.null(st$noise[[side]]$plot_images)) {
+          st$noise[[side]]$plot_images <- I(as.integer(unlist(st$noise[[side]]$plot_images)))
+        }
+      }
       if (!is.null(st$plot)) {
         st$plot$base <- arr(plot_path(s$id, st$id, st$plot$files_base, "base"))
         st$plot$cand <- arr(plot_path(s$id, st$id, st$plot$files_cand, "cand"))

@@ -179,6 +179,48 @@ test_that("timings of runs from different calls are not labelled", {
   expect_true(any(grepl("Some runs were reused from an earlier call", capture.output(print(cmp)), fixed = TRUE)))
 })
 
+test_that("a step not repeated is timed by its captured runs; runs by another runner are noted", {
+  skip_on_cran()
+  d <- runs_dossier(c(
+    "scenario('count',",
+    "  step('setup', 'setup', { counter <- new.env(); counter$n <- 0 }),",
+    "  step('bump', 'fit', counter$n <- counter$n + 1))"
+  ))
+  d$reps <- 1L  # the runner checks a timed step only when it is to be repeated
+  prepare_versions(d, ask = FALSE, quiet = TRUE)
+  run_scenarios(d, quiet = TRUE)
+  expect_no_warning(cmp <- compare_runs(d), message = "another version of pkgdossier")
+  steps <- cmp$scenarios[[1]]$steps
+  bump <- steps[[which(vapply(steps, `[[`, "", "id") == "bump")]]
+  # each version says why (test-repeats.R checks the reasons); both are then timed by
+  # their captured runs
+  expect_type(bump$not_repeated$base, "character")
+  expect_type(bump$not_repeated$cand, "character")
+  expect_true(bump$time$base$single)
+  expect_true(bump$time$cand$single)
+  expect_false(any(differences(cmp)$kind %in% c("slower", "faster")))
+  expect_equal(cmp$meta$timing_not_repeated, 1L)
+  expect_true(any(grepl("not repeated", capture.output(print(cmp)), fixed = TRUE)))
+  f <- tempfile(fileext = ".json")
+  write_dossier_json(cmp, f)
+  doc <- jsonlite::fromJSON(f, simplifyVector = FALSE)
+  expect_equal(validate_json(doc, dossier_schema()), character())
+  js <- doc$scenarios[[1]]$steps
+  jb <- js[[which(vapply(js, `[[`, "", "id") == "bump")]]
+  expect_type(jb$not_repeated$base, "character")
+  expect_type(jb$not_repeated$cand, "character")
+
+  # runs made by another pkgdossier's runner, or by pkgdossier 0.1.0, which stored no
+  # runner checksum
+  rf <- file.path(d$work, "runs", "runs.rds")
+  runs <- readRDS(rf)
+  saveRDS(utils::modifyList(runs, list(runner = "0123456789abcdef0123456789abcdef")), rf)
+  expect_warning(compare_runs(d), "another version of pkgdossier")
+  saveRDS(runs[setdiff(names(runs), "runner")], rf)
+  expect_warning(compare_runs(d), "another version of pkgdossier")
+  saveRDS(runs, rf)
+})
+
 test_that("a step whose process dies is recorded and the run goes on", {
   skip_on_cran()
   d <- runs_dossier(c(

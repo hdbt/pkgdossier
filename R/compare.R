@@ -6,13 +6,13 @@
 #'
 #' | Kind | Rule | Severity |
 #' |---|---|---|
-#' | `unstable` | the two runs of one version disagree; the step is not compared further | 0 |
+#' | `unstable` | the two runs of one version disagree beyond `tol` (see "Determinism"); what disagrees is not compared | 0 |
 #' | `error_new` | the step errors only under the candidate | 1 |
 #' | `field_removed` | an element path (`x$a$b`, `x@slot`, a data-frame column) only in the baseline | 1 |
 #' | `condition_class_changed` | an error or warning with the same message but a different class | 2 |
-#' | `value_moved` | a number whose relative change exceeds `tol`, a number that became or stopped being `NA`, or a short string that changed | 2 |
+#' | `value_moved` | a number whose relative change exceeds `tol` and that moved by more than 1e-10, a number that became or stopped being `NA`, an infinite number that became finite or changed sign, or a short string that changed | 2 |
 #' | `warning_new` | a warning message only the candidate gives | 2 |
-#' | `output_changed` | the console transcript or the printed value differs (one row per stream), unless every changed line differs only in printed numbers within `tol` | 3 |
+#' | `output_changed` | the console transcript or the printed value differs (one row per stream), unless every changed line differs only in printed numbers within `tol` or no more than 1e-10 apart | 3 |
 #' | `plot_changed` | the PNG files differ (checksum) or their number differs; with the png package, the share of differing pixels is reported, and images whose share is at most `plot_tol` are not labelled | 3 |
 #' | `slower`, `faster` | for timed steps of `min_time` seconds or more with at least `min_timings` timings per version: the candidate's timings all lie above (below) the baseline's by more than 5 ms (half the Windows timer tick) and the median ratio is beyond `min_ratio` | 3 |
 #' | `warning_gone` | a warning message only the baseline gives | 4 |
@@ -51,6 +51,43 @@
 #' not listed: such differences come from optimisers and floating point, not from a
 #' change in method.
 #'
+#' **Determinism.** With `order = "abba"` each version ran twice, and its two runs of
+#' a step are first compared with each other, by the same rules. What differs between
+#' them comes from the step (unseeded randomness, a clock), not from the version, and is
+#' left out of the comparison of the versions: the numbers and short strings, the
+#' element names, the warnings (also when only their numbers differ, as a convergence
+#' warning that names its gradient), the condition classes, the images whose drawing
+#' differs (when both versions draw as many images), the number of images, and the
+#' lines of the console output and of the printed value that differ. The step gets an
+#' `unstable` difference that says what was left out (`detail`), and the rest of the
+#' step is compared as usual; a step whose only difference is `unstable` has status
+#' `"unstable"`. When one run errors and the other does not, one run does not run the
+#' step, or both error but in one R stopped in it, it timed out or pkgdossier could not
+#' capture it, nothing in the step is compared. With two runs per version, a number or
+#' short string counts as moved only when it moved between every run of the baseline
+#' and every run of the candidate, as `slower` and `faster` need every timing beyond
+#' the other version's; in the same way, the console output or the printed value has
+#' changed only when it changed both between the first runs and between the second
+#' runs, beyond numbers within `tol` (a changed line that each version prints alike in
+#' both of its runs has changed between the second runs too, wherever their line diff
+#' puts it).
+#'
+#' Lines are left out by where they are and by how many lines of each form (the line
+#' with its numbers masked) the runs print, not by their text. Two lines of the same
+#' form that the comparison of the versions puts side by side are left out when either
+#' sits where its version's two runs differ. Of the other changed lines, a line comes
+#' and goes, and is left out, when the line diff of its version's two runs finds no line
+#' of its form for it in the other run. A line of the baseline and a line of the
+#' candidate of the same form are left out together when one of them sits where its
+#' version's runs differ (the line was printed elsewhere, or its numbers moved), each
+#' line in one such pair at most. A line still left is left out when the other version
+#' has a changed line of its form that comes and goes, each such line taken once. Of the
+#' lines still left, as many of each form are left out as the other version's other run
+#' prints beyond the run they are compared with. The other lines are compared as usual,
+#' each beside a line of the other version that is compared too, not beside one left
+#' out, so a version that prints fewer lines of a form whose numbers move (a timing line
+#' per chain, and fewer chains) has `output_changed`.
+#'
 #' **NEWS candidates.** The candidate's NEWS (`NEWS.md` or a plain-text `NEWS`, at
 #' the top level or in `inst/`, or else `inst/NEWS.Rd` through the news database R
 #' builds when installing it) is read from the sections written after the baseline's
@@ -73,16 +110,22 @@
 #' The comparison reads the stored runs and takes their order and repeats from them.
 #' It stops when a version was prepared again after its runs were made (its NEWS and
 #' provenance would no longer describe them), and warns when the dossier's run
-#' settings differ from those the runs were made with; [run_scenarios()] makes them
-#' again. Comparing is cheap: call it again with other tolerances, without running
-#' anything. Timings are shown but no step is labelled `slower` or `faster` when runs
-#' went at the same time, or when some runs were reused from an earlier call while
-#' others were made anew (after a fix, the baseline's runs are reused): ABBA's
-#' balance against drift in machine load holds only within one call.
-#' `run_scenarios(d, force = TRUE)` makes all runs together.
+#' settings differ from those the runs were made with, or when another version of
+#' pkgdossier made them; [run_scenarios()] makes them again. Comparing is cheap: call
+#' it again with other tolerances, without running anything. Timings are shown but no
+#' step is labelled `slower` or `faster` when runs went at the same time, or when some
+#' runs were reused from an earlier call while others were made anew (after a fix,
+#' the baseline's runs are reused): ABBA's balance against drift in machine load holds
+#' only within one call. `run_scenarios(d, force = TRUE)` makes all runs together. A
+#' timed step that was not repeated in some run (it changes in place an object later
+#' steps use or assigns outside its own environment, what it changes could not be
+#' checked, or a repeat failed or changed such an object; see [run_scenarios()]) is
+#' timed by its captured runs under both versions, and is not labelled either.
 #'
 #' @param d A [dossier()].
-#' @param tol Relative tolerance for numbers.
+#' @param tol Relative tolerance for numbers. Numbers no more than 1e-10 apart count as
+#'   equal whatever their relative change (floating-point noise around zero), as values
+#'   and in printed lines, also with `tol = 0`.
 #' @param min_time,min_ratio Timing rule: only steps whose median takes at least
 #'   `min_time` seconds in one version are labelled, and only when the median ratio
 #'   is at least `min_ratio` (or at most `1 / min_ratio`). The default floor of 30 ms
@@ -164,6 +207,13 @@ compare_runs <- function(d, tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_ti
               else "Run run_scenarios(d)", " to make them again.", call. = FALSE)
     }
   }
+  # the runs were captured and timed by this pkgdossier's runner, as described here
+  runner <- system.file("runner", "runner.R", package = "pkgdossier", mustWork = TRUE)
+  if (!identical(runs$runner, unname(tools::md5sum(runner)))) {
+    warning("The stored runs were made by another version of pkgdossier, whose runner may capture steps ",
+            "and time their repeats differently; the comparison describes the stored runs. Run ",
+            "run_scenarios(d) to make them again.", call. = FALSE)
+  }
   plotdir <- function(run) work_path(d, "runs", run, "plots")
 
   labels <- version_labels(vers)
@@ -186,6 +236,12 @@ compare_runs <- function(d, tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_ti
                min_timings = if (unlabelled) Inf else min_timings,
                plot_tol = plot_tol, png = has_png,
                plots_base = plotdir("base_a"), plots_cand = plotdir("cand_a"))
+  # each version's two runs are compared with each other, with their own plots and no
+  # timing labels
+  opts$self <- lapply(c(base = "base", cand = "cand"), function(v) {
+    utils::modifyList(opts, list(plots_base = plotdir(paste0(v, "_a")), plots_cand = plotdir(paste0(v, "_b")),
+                                 min_timings = Inf))
+  })
   scen_out <- list()
   rows <- list()
   determinism <- character()
@@ -217,7 +273,7 @@ compare_runs <- function(d, tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_ti
           rec$own_metadata <- sum(own)
           rec$diffs <- rec$diffs[!own, , drop = FALSE]
           rec$kinds <- unique(rec$diffs$kind)
-          if (!nrow(rec$diffs) && identical(rec$status, "changed")) rec$status <- "same"
+          if (identical(rec$status, "changed")) rec$status <- step_status(rec$diffs$kind)
         }
       }
       traced <- trace_step(x$code, unique(c(x$class, y$class)), ns_functions, creators)
@@ -279,6 +335,9 @@ compare_runs <- function(d, tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_ti
         !isTRUE(r$time$base$single) && !isTRUE(r$time$cand$single) &&
           min(r$time$base$n, r$time$cand$n) < min_timings
       }, logical(1))))),
+      timing_not_repeated = sum(unlist(lapply(scen_out, function(s) {
+        vapply(s$steps, function(r) !is.null(r$not_repeated), logical(1))
+      }))),
       plot_pixels = has_png,
       compared = format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z"),
       pkgdossier_version = as.character(utils::packageVersion("pkgdossier"))
@@ -322,6 +381,9 @@ compare_step <- function(x, x2, y, y2, opts) {
       base = as.character(base), cand = as.character(cand), rel_change = rel,
       detail = detail, stringsAsFactors = FALSE)
   }
+  noise <- list(base = run_noise(x, x2, self_opts(opts, "base")), cand = run_noise(y, y2, self_opts(opts, "cand")))
+  # what differs between the two runs of either version
+  quiet <- function(part) unique(unlist(lapply(noise, `[[`, part)))
   rec <- list(
     id = x$id, kind = x$kind, label = x$label, code = x$code, note = x$note,
     error = list(base = x$error, cand = y$error),
@@ -329,9 +391,21 @@ compare_step <- function(x, x2, y, y2, opts) {
     warnings = list(base = x$warnings, cand = y$warnings),
     transcript = list(base = x$transcript, cand = y$transcript),
     time = list(base = pool_times(x, x2), cand = pool_times(y, y2)),
-    unstable = list(base = !is.null(x2) && !same_run(x, x2), cand = !is.null(y2) && !same_run(y, y2)),
+    unstable = list(base = is_noisy(noise$base), cand = is_noisy(noise$cand)),
     capped = list(base = x$capped, cand = y$capped)
   )
+  if (rec$unstable$base || rec$unstable$cand) {
+    # without where the differing lines are (`lines`), which only this function reads
+    rec$noise <- lapply(noise, function(z) if (is_noisy(z)) z[names(z) != "lines"])
+  }
+  # why a timed step was not repeated; then both versions are timed by their captured
+  # runs, so that neither is timed by repeats the other lacks
+  not_repeated <- list(base = x$not_repeated %||% x2$not_repeated, cand = y$not_repeated %||% y2$not_repeated)
+  if (!is.null(not_repeated$base) || !is.null(not_repeated$cand)) {
+    rec$not_repeated <- not_repeated
+    captured <- function(r) if (is.null(r)) r else utils::modifyList(r, list(reps = NULL))
+    rec$time <- list(base = pool_times(captured(x), captured(x2)), cand = pool_times(captured(y), captured(y2)))
+  }
   rec$time$ratio <- rec$time$cand$elapsed / rec$time$base$elapsed
   rec$time$cpu_ratio <- rec$time$cand$cpu / rec$time$base$cpu
   if (!identical(x$transcript, y$transcript)) rec$transcript_diff <- line_diff(x$transcript, y$transcript)
@@ -339,19 +413,32 @@ compare_step <- function(x, x2, y, y2, opts) {
     rec$printed_diff <- line_diff(x$printed, y$printed)
     rec$printed_same <- identical(x$printed, y$printed)
   }
-  if (!is.null(x$values) && !is.null(y$values)) rec$values <- value_diff(x$values, y$values, opts$tol)
-  if (!is.null(x$struct) && !is.null(y$struct)) {
-    rec$struct <- list(only_base = setdiff(x$struct, y$struct), only_cand = setdiff(y$struct, x$struct))
+  if (!is.null(x$values) && !is.null(y$values)) {
+    rec$values <- moved_values(list(x$values, x2$values), list(y$values, y2$values), quiet("values"), opts$tol)
   }
-  if (length(x$files) || length(y$files)) {
+  if (!is.null(x$struct) && !is.null(y$struct)) {
+    rec$struct <- list(only_base = setdiff(setdiff(x$struct, y$struct), quiet("elements")),
+                       only_cand = setdiff(setdiff(y$struct, x$struct), quiet("elements")))
+  }
+  nb <- length(x$files)
+  nc <- length(y$files)
+  # when both versions draw as many images, those whose drawing differs between the two
+  # runs of either version are left out (`skip`), and the others are compared
+  skip <- if (nb == nc) sort(unique(unlist(lapply(noise, `[[`, "plot_images")))) else integer()
+  keep <- setdiff(seq_len(nb), skip)
+  if (nb || nc) {
+    same_images <- if (length(skip)) identical(x$plot_md5[keep], y$plot_md5[keep]) else
+      identical(x$plot_md5, y$plot_md5)
     rec$plot <- list(
-      changed = !identical(x$plot_md5, y$plot_md5),
+      changed = !same_images,
       files_base = file.path(opts$plots_base, x$files),
       files_cand = file.path(opts$plots_cand, y$files),
       w = x$w, h = x$h
     )
-    if (rec$plot$changed && opts$png && length(x$files) == length(y$files)) {
-      rec$plot$pixel_share <- mapply(pixel_share, rec$plot$files_base, rec$plot$files_cand,
+    if (any(unlist(lapply(noise, `[`, c("plot", "plot_count"))))) rec$plot$unstable <- TRUE
+    # (the share of each image compared, in order)
+    if (rec$plot$changed && opts$png && nb == nc) {
+      rec$plot$pixel_share <- mapply(pixel_share, rec$plot$files_base[keep], rec$plot$files_cand[keep],
                                      USE.NAMES = FALSE)
       if (all(!is.na(rec$plot$pixel_share)) && max(rec$plot$pixel_share) <= opts$plot_tol) {
         rec$plot$changed <- FALSE
@@ -369,18 +456,21 @@ compare_step <- function(x, x2, y, y2, opts) {
   }
 
   if (rec$unstable$base || rec$unstable$cand) {
-    who <- c("baseline", "candidate")[c(rec$unstable$base, rec$unstable$cand)]
     add("unstable", base = if (rec$unstable$base) "differs between runs" else "stable",
         cand = if (rec$unstable$cand) "differs between runs" else "stable",
-        detail = paste("the two runs of the", paste(who, collapse = " and the "), "disagree"))
-    return(finish("unstable"))
+        detail = noise_detail(noise$base, noise$cand))
+    # when one run errors, does not run the step or does not run it to its end, and the
+    # other does, nothing in the step can be compared
+    if (isFALSE(noise$base$outcome) || isFALSE(noise$cand$outcome)) return(finish("unstable"))
   }
+  # a condition whose class differs between the two runs of a version
+  class_noise <- quiet("classes")
 
   eb <- x$error
   ec <- y$error
   if (!is.null(eb) || !is.null(ec)) {
     if (!is.null(eb) && !is.null(ec)) {
-      if (identical(eb, ec) && !identical(x$error_class, y$error_class)) {
+      if (identical(eb, ec) && !identical(x$error_class, y$error_class) && !eb %in% class_noise) {
         add("condition_class_changed", path = "error", base = class_str(x$error_class),
             cand = class_str(y$error_class), detail = eb)
       }
@@ -412,7 +502,8 @@ compare_step <- function(x, x2, y, y2, opts) {
   if (length(x$shown_errors) || length(y$shown_errors)) rec$expected_error <- TRUE
   for (k in seq_along(x$shown_errors)) {
     j <- match(x$shown_errors[k], y$shown_errors)
-    if (!is.na(j) && !identical(x$shown_error_classes[[k]], y$shown_error_classes[[j]])) {
+    if (!is.na(j) && !identical(x$shown_error_classes[[k]], y$shown_error_classes[[j]]) &&
+        !x$shown_errors[k] %in% class_noise) {
       add("condition_class_changed", path = "error", base = class_str(x$shown_error_classes[[k]]),
           cand = class_str(y$shown_error_classes[[j]]), detail = x$shown_errors[k])
     }
@@ -420,32 +511,53 @@ compare_step <- function(x, x2, y, y2, opts) {
 
   wb <- x$warnings %||% character()
   wc <- y$warnings %||% character()
-  for (w in setdiff(wc, wb)) add("warning_new", path = "warning", cand = w)
-  for (w in setdiff(wb, wc)) add("warning_gone", path = "warning", base = w)
+  # a warning that differs between the two runs of a version (also only in its numbers,
+  # as a convergence warning that names the gradient) is not new or gone
+  noisy_warnings <- quiet("warnings")
+  noisy_forms <- number_skeleton(noisy_warnings)
+  noisy_warning <- function(w) w %in% noisy_warnings || number_skeleton(w) %in% noisy_forms
+  for (w in setdiff(wc, wb)) if (!noisy_warning(w)) add("warning_new", path = "warning", cand = w)
+  for (w in setdiff(wb, wc)) if (!noisy_warning(w)) add("warning_gone", path = "warning", base = w)
   for (w in intersect(wb, wc)) {
     cb <- x$warning_classes[[match(w, wb)]]
     cc <- y$warning_classes[[match(w, wc)]]
-    if (!identical(cb, cc)) {
+    if (!identical(cb, cc) && !w %in% class_noise) {
       add("condition_class_changed", path = "warning", base = class_str(cb), cand = class_str(cc), detail = w)
     }
   }
 
   # output whose only change is printed numbers within tol is counted, not labelled:
-  # optimiser noise shows in the last printed digit while the values are unchanged
-  if (!is.null(rec$transcript_diff)) {
-    if (digits_only(rec$transcript_diff, opts$tol)) {
-      rec$transcript_digits_only <- TRUE
-    } else {
-      add("output_changed", path = "console", detail = diff_detail(rec$transcript_diff),
-          base = first_change(rec$transcript_diff, 2L), cand = first_change(rec$transcript_diff, 3L))
+  # optimiser noise shows in the last printed digit while the values are unchanged.
+  # Lines that differ between the two runs of a version are left out (real_changes()),
+  # and with two runs per version a change must also show between the second runs, as
+  # a number must move between every pair of runs: what the second runs do not show
+  # (numbers that straddle tol, lines the diff of the first runs could not tell from
+  # noise) is counted as digits or as noise. A changed line that each version prints
+  # alike in both its runs is kept all the same (steady_change()): the diff of the
+  # second runs can put it beside a noisy line of its form and so miss it.
+  for (s in list(c("console", "transcript"), c("printed", "printed"))) {
+    first <- rec[[paste0(s[2], "_diff")]]
+    if (is.null(first) || (s[1] == "printed" && !isFALSE(rec$printed_same))) next
+    changed <- real_changes(first, line_view(noise$base, s[1], "a"), line_view(noise$cand, s[1], "a"))
+    found <- if (!length(changed)) "noise_only" else if (digits_only(changed, opts$tol)) "digits_only" else "changed"
+    if (found == "changed" && !is.null(x2) && !is.null(y2) &&
+        !(identical(x2[[s[2]]], x[[s[2]]]) && identical(y2[[s[2]]], y[[s[2]]]))) {
+      again <- real_changes(line_diff(x2[[s[2]]], y2[[s[2]]]), line_view(noise$base, s[1], "b"),
+                            line_view(noise$cand, s[1], "b"))
+      if (!length(again) || digits_only(again, opts$tol)) {
+        steady <- Filter(function(r) steady_change(r, x[[s[2]]], x2[[s[2]]], y[[s[2]]], y2[[s[2]]]), changed)
+        if (length(steady) && !digits_only(steady, opts$tol)) {
+          changed <- steady
+        } else {
+          found <- if (digits_only(changed, Inf)) "digits_only" else "noise_only"
+        }
+      }
     }
-  }
-  if (isFALSE(rec$printed_same)) {
-    if (digits_only(rec$printed_diff, opts$tol)) {
-      rec$printed_digits_only <- TRUE
+    if (found == "changed") {
+      add("output_changed", path = s[1], detail = diff_detail(changed),
+          base = first_change(changed, 2L), cand = first_change(changed, 3L))
     } else {
-      add("output_changed", path = "printed", detail = diff_detail(rec$printed_diff),
-          base = first_change(rec$printed_diff, 2L), cand = first_change(rec$printed_diff, 3L))
+      rec[[paste0(s[2], "_", found)]] <- TRUE
     }
   }
 
@@ -460,10 +572,15 @@ compare_step <- function(x, x2, y, y2, opts) {
     for (p in rec$struct$only_cand) add("field_added", path = p)
   }
   if (isTRUE(rec$plot$changed)) {
-    nb <- length(x$files)
-    nc <- length(y$files)
-    add("plot_changed", path = "plot", base = paste(nb, "image(s)"), cand = paste(nc, "image(s)"),
-        detail = if (nb != nc) "different number of images" else plot_detail(rec$plot$pixel_share))
+    # a different number of images is compared when each version's runs agree on it;
+    # with as many images, those whose drawing differs between runs were left out above
+    if (nb != nc && !any(unlist(lapply(noise, `[[`, "plot_count")))) {
+      add("plot_changed", path = "plot", base = paste(nb, "image(s)"), cand = paste(nc, "image(s)"),
+          detail = "different number of images")
+    } else if (nb == nc) {
+      add("plot_changed", path = "plot", base = paste(nb, "image(s)"), cand = paste(nc, "image(s)"),
+          detail = plot_detail(rec$plot$pixel_share, skip))
+    }
   }
 
   tb <- rec$time$base
@@ -485,13 +602,136 @@ compare_step <- function(x, x2, y, y2, opts) {
           detail = detail)
     }
   }
-  finish(if (length(rows)) "changed" else "same")
+  finish(step_status(vapply(rows, function(r) r$kind[1], "")))
 }
 
-same_run <- function(x, y) {
-  identical(x$printed, y$printed) && identical(x$transcript, y$transcript) &&
-    identical(x$values, y$values) && identical(x$error, y$error) &&
-    identical(x$warnings, y$warnings) && identical(x$plot_md5, y$plot_md5)
+# "changed" when a difference other than `unstable` was found, "unstable" when that is
+# the only one, "same" otherwise.
+step_status <- function(kinds) {
+  if (any(kinds != "unstable")) "changed" else if (length(kinds)) "unstable" else "same"
+}
+
+# The settings for comparing a version's two runs with each other: its own plot
+# folders, and no timing labels.
+self_opts <- function(opts, side) {
+  opts$self[[side]] %||% utils::modifyList(opts, list(min_timings = Inf, self = NULL))
+}
+
+# How the two runs of one version differ in a step: the step compared with itself by
+# compare_step(), so that the rules are the ones used between versions (numbers within
+# tol, printed lines that differ only in such numbers, plot_tol, R stopping against an
+# ordinary error). NULL when the version ran once.
+#
+# `outcome` is FALSE when the runs disagree on how the step ends, and nothing in it can
+# be compared; `outcome_why` says how: "errors" (one run errors and the other does
+# not), "runs" (one run does not run the step) or "ends" (both error, but in one R
+# stopped in it, it timed out or pkgdossier could not capture it); NA when `outcome` is
+# TRUE. The rest lists what differs: the lines of the console output and of the printed
+# value in changed rows of the line diff of the two runs, other than rows that differ
+# only in numbers within tol (`console`, `printed`), those of them that come and go
+# (`*_unpaired`: no line of their form in the other run is left to pair them with),
+# value paths (with both runs' values in `value_runs`, always a list), element paths,
+# warning messages, messages whose condition class differs, the images whose drawing
+# differs (`plot_images`, by number, when both runs draw as many: the checksum differs
+# and, with the png package, more than plot_tol of the pixels; `plot` is TRUE when
+# there are any), whether the number of images differs (`plot_count`) and whether the
+# error message differs. `n_console`, `n_printed` and `n_warnings` count lines and
+# warnings for the unstable detail: a changed row of the line diff is one line, and so
+# is a removed and an added line of the same form (one line printed elsewhere); a
+# warning gone and a new one of the same form are one warning whose numbers moved.
+# `lines` holds, for each stream that differs, where the differing lines are in each
+# run and the forms of the lines that come and go, for real_changes(); compare_step()
+# leaves it out of the step's record.
+run_noise <- function(r1, r2, opts) {
+  if (is.null(r2)) return(NULL)
+  out <- list(outcome = TRUE, outcome_why = NA_character_, console = character(), console_unpaired = character(),
+              n_console = 0L, printed = character(), printed_unpaired = character(), n_printed = 0L,
+              values = character(), value_runs = list(), elements = character(), warnings = character(),
+              n_warnings = 0L, classes = character(), plot = FALSE, plot_images = integer(), plot_count = FALSE,
+              error = FALSE)
+  # runs that agree in every part compared differ in nothing, as most steps' runs do
+  parts <- c("not_run", "printed", "transcript", "values", "struct", "warnings", "warning_classes", "error",
+             "error_class", "shown_errors", "shown_error_classes", "plot_md5", "files")
+  if (identical(r1[parts], r2[parts])) return(out)
+  if (!identical(isTRUE(r1$not_run), isTRUE(r2$not_run))) {
+    out$outcome <- FALSE
+    out$outcome_why <- "runs"
+    return(out)
+  }
+  s <- compare_step(r1, NULL, r2, NULL, opts)
+  d <- s$diffs
+  of <- function(kinds, col = "path") {
+    v <- d[[col]][d$kind %in% kinds]
+    unique(v[!is.na(v)])
+  }
+  paths <- function(rows) vapply(rows, function(r) as.character(r[[1]]), "")
+  if (any(d$kind %in% c("error_new", "error_fixed"))) {
+    out$outcome <- FALSE
+    out$outcome_why <- if (!is.null(r1$error) && !is.null(r2$error)) "ends" else "errors"
+  }
+  at <- list()
+  for (stream in c("console", "printed")) {
+    if (!any(d$kind == "output_changed" & d$path %in% stream)) next
+    lines <- changed_lines(if (stream == "console") s$transcript_diff else s$printed_diff, opts$tol)
+    out[[stream]] <- lines$all
+    out[[paste0(stream, "_unpaired")]] <- lines$unpaired
+    out[[paste0("n_", stream)]] <- lines$n
+    at[[stream]] <- lines$at
+  }
+  out$values <- unique(c(of("value_moved"), paths(s$values$only_base), paths(s$values$only_cand)))
+  out$value_runs <- c(s$values$changed, s$values$text_changed) %||% list()
+  out$elements <- of(c("field_removed", "field_added"))
+  new <- of("warning_new", "cand")
+  gone <- of("warning_gone", "base")
+  out$warnings <- unique(c(new, gone))
+  out$n_warnings <- length(new) + length(gone) - sum(pair_forms(number_skeleton(new), number_skeleton(gone))$x)
+  out$classes <- of("condition_class_changed", "detail")
+  if (length(r1$files) == length(r2$files)) {
+    # an image whose checksum differs, unless its pixels differ by no more than plot_tol
+    differ <- vapply(seq_along(r1$files), function(k) !identical(r1$plot_md5[k], r2$plot_md5[k]), logical(1))
+    share <- s$plot$pixel_share
+    if (!is.null(share)) differ <- differ & (is.na(share) | share > opts$plot_tol)
+    out$plot_images <- which(differ)
+  }
+  out$plot <- length(out$plot_images) > 0L
+  out$plot_count <- any(d$detail[d$kind == "plot_changed"] %in% "different number of images")
+  # (when both runs error: when only one does, that is the outcome)
+  out$error <- out$outcome && !identical(r1$error, r2$error)
+  if (length(at)) out$lines <- at
+  out
+}
+
+is_noisy <- function(z) {
+  !is.null(z) && (!z$outcome || length(z$console) > 0L || length(z$printed) > 0L || length(z$values) > 0L ||
+                    length(z$elements) > 0L || length(z$warnings) > 0L || length(z$classes) > 0L ||
+                    z$plot || z$plot_count || z$error)
+}
+
+# The parts that differ, in words: "2 console lines, 1 value", counted as run_noise()
+# counts them.
+noise_words <- function(z) {
+  if (!is_noisy(z)) return(character())
+  count <- function(n, one, many) if (n > 0L) sprintf("%d %s", n, if (n == 1L) one else many)
+  why <- c(errors = "whether it errors", runs = "whether it runs", ends = "whether it runs to its end")
+  c(if (!z$outcome) why[[z$outcome_why]],
+    count(z$n_console, "console line", "console lines"),
+    count(z$n_printed, "printed line", "printed lines"),
+    count(length(z$values), "value", "values"),
+    count(length(z$elements), "element name", "element names"),
+    count(z$n_warnings, "warning", "warnings"),
+    count(length(z$classes), "condition class", "condition classes"),
+    if (z$plot) "its drawing",
+    if (z$plot_count) "how many images it draws",
+    if (z$error) "its error message")
+}
+
+noise_detail <- function(nb, nc) {
+  parts <- list(baseline = noise_words(nb), candidate = noise_words(nc))
+  parts <- parts[lengths(parts) > 0L]
+  said <- sprintf("the two runs of the %s disagree in %s", names(parts),
+                  vapply(parts, function(p) paste(p, collapse = ", "), ""))
+  whole <- isFALSE(nb$outcome) || isFALSE(nc$outcome)
+  paste0(paste(said, collapse = "; "), if (whole) "; the step is not compared" else "; those parts are not compared")
 }
 
 # Timings pooled over both runs of a version: the timed repeats where there are any,
@@ -545,12 +785,28 @@ lcs_rows <- function(a, b, max_cells) {
     ops <- c(lapply(a, function(x) c("-", x, "")), lapply(b, function(x) c("+", "", x)))
     return(pair_ops(ops))
   }
-  L <- matrix(0L, n + 1L, m + 1L)
+  # L[i, j] is the length of the longest common subsequence of a[i:n] and b[j:m]. It
+  # needs L[i+1, j+1], L[i+1, j] and L[i, j+1] only, so the cells of one anti-diagonal
+  # (the same i + j) do not depend on each other: each is filled in one vectorised
+  # step, from the bottom-right corner up. Equal lines get equal codes (match(), like
+  # identical(), finds NA equal to NA).
+  n1 <- n + 1L
+  L <- integer(n1 * (m + 1L))
   if (n > 0L && m > 0L) {
-    for (i in n:1) for (j in m:1) {
-      L[i, j] <- if (identical(a[i], b[j])) L[i + 1L, j + 1L] + 1L else max(L[i + 1L, j], L[i, j + 1L])
+    codes <- match(c(a, b), unique(c(a, b)))
+    ca <- codes[seq_len(n)]
+    cb <- codes[n + seq_len(m)]
+    for (s in (n + m):2L) {
+      i <- max(1L, s - m):min(n, s - 1L)
+      j <- s - i
+      k <- i + (j - 1L) * n1                      # the cells (i, j)
+      v <- pmax(L[k + 1L], L[k + n1])             # L[i+1, j], L[i, j+1]
+      eq <- ca[i] == cb[j]
+      v[eq] <- L[k[eq] + n1 + 1L] + 1L            # L[i+1, j+1] + 1
+      L[k] <- v
     }
   }
+  dim(L) <- c(n1, m + 1L)
   ops <- list()
   i <- 1L
   j <- 1L
@@ -571,51 +827,250 @@ lcs_rows <- function(a, b, max_cells) {
 }
 
 # Runs of "-" and "+" become "~" rows (one deleted and one inserted line side by side),
-# with any surplus left as "-" or "+".
+# with any surplus left as "-" or "+". Each run is taken whole by its positions, so a
+# long replaced block costs time in proportion to its length.
 pair_ops <- function(ops) {
-  out <- list()
+  n <- length(ops)
+  op <- vapply(ops, `[[`, "", 1L)
+  edit <- op %in% c("-", "+")
+  out <- vector("list", n)
+  n_out <- 0L
   k <- 1L
-  while (k <= length(ops)) {
-    if (ops[[k]][1] %in% c("-", "+")) {
-      dels <- character()
-      ins <- character()
-      while (k <= length(ops) && ops[[k]][1] %in% c("-", "+")) {
-        if (ops[[k]][1] == "-") dels <- c(dels, ops[[k]][2]) else ins <- c(ins, ops[[k]][3])
-        k <- k + 1L
-      }
-      for (p in seq_len(max(length(dels), length(ins)))) {
-        l <- if (p <= length(dels)) dels[p] else NA_character_
-        r <- if (p <= length(ins)) ins[p] else NA_character_
-        op <- if (!is.na(l) && !is.na(r)) "~" else if (!is.na(l)) "-" else "+"
-        out[[length(out) + 1L]] <- list(op, if (is.na(l)) "" else l, if (is.na(r)) "" else r)
-      }
-    } else {
-      out[[length(out) + 1L]] <- list("=", ops[[k]][2], ops[[k]][3])
+  while (k <= n) {
+    if (!edit[k]) {
+      n_out <- n_out + 1L
+      out[[n_out]] <- list("=", ops[[k]][2], ops[[k]][3])
       k <- k + 1L
+      next
     }
+    end <- k
+    while (end < n && edit[end + 1L]) end <- end + 1L
+    run <- k:end
+    dels <- vapply(ops[run[op[run] == "-"]], function(o) o[2], "")
+    ins <- vapply(ops[run[op[run] == "+"]], function(o) o[3], "")
+    for (p in seq_len(max(length(dels), length(ins)))) {
+      l <- if (p <= length(dels)) dels[p] else NA_character_
+      r <- if (p <= length(ins)) ins[p] else NA_character_
+      n_out <- n_out + 1L
+      out[[n_out]] <- list(if (!is.na(l) && !is.na(r)) "~" else if (!is.na(l)) "-" else "+",
+                           if (is.na(l)) "" else l, if (is.na(r)) "" else r)
+    }
+    k <- end + 1L
   }
+  out[seq_len(n_out)]
+}
+
+# TRUE when every changed row of a line diff differs only in its numbers, as
+# digits_within() decides. Lines added or removed are never digits only.
+digits_only <- function(rows, tol) {
+  op <- vapply(rows, `[[`, "", 1L)
+  k <- op != "="
+  if (!any(k)) return(FALSE)
+  all(digits_within(op[k], vapply(rows[k], `[[`, "", 2L), vapply(rows[k], `[[`, "", 3L), tol))
+}
+
+# For each row of a line diff (`op`, with its lines `a` and `b`): TRUE for a "~" row whose
+# two lines differ only in their numbers, each pair within `tol` relative to the larger,
+# or no further apart than value_diff() notices (1e-10, so that floating-point noise
+# around zero, `2.220446e-16`, is no change): the same text once numbers are masked
+# (whitespace runs collapsed, since column widths move with the digits) and as many
+# numbers on each side.
+digits_within <- function(op, a, b, tol) {
+  out <- op == "~" & same_form(number_skeleton(a), number_skeleton(b))
+  k <- which(out)
+  if (!length(k)) return(out)
+  na <- regmatches(a[k], gregexpr(number_re(), a[k], perl = TRUE))
+  nb <- regmatches(b[k], gregexpr(number_re(), b[k], perl = TRUE))
+  as_many <- lengths(na) == lengths(nb)
+  out[k[!as_many]] <- FALSE
+  row <- rep(k[as_many], lengths(na[as_many]))
+  x <- suppressWarnings(as.numeric(unlist(na[as_many])))
+  y <- suppressWarnings(as.numeric(unlist(nb[as_many])))
+  rel <- abs(x - y) / pmax(abs(x), abs(y), 1e-12)
+  # (an infinite number equals only itself)
+  apart <- is.na(x) | is.na(y) | (x != y & (is.na(rel) | (rel > tol & abs(x - y) > 1e-10)))
+  out[unique(row[apart])] <- FALSE
   out
 }
 
-# TRUE when every changed line differs only in its numbers, each pair within `tol`
-# relative to the larger: the same text once numbers are masked (whitespace runs
-# collapsed, since column widths move with the digits) and as many numbers on each
-# side. Lines added or removed are never digits only.
-digits_only <- function(rows, tol) {
-  changed <- Filter(function(r) r[[1]] != "=", rows)
-  if (!length(changed)) return(FALSE)
-  num_re <- "[-+]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?"
-  skeleton <- function(s) gsub("\\s+", " ", trimws(gsub(num_re, "#", s, perl = TRUE)))
-  numbers <- function(s) suppressWarnings(as.numeric(regmatches(s, gregexpr(num_re, s, perl = TRUE))[[1]]))
-  for (r in changed) {
-    if (r[[1]] != "~" || !identical(skeleton(r[[2]]), skeleton(r[[3]]))) return(FALSE)
-    a <- numbers(r[[2]])
-    b <- numbers(r[[3]])
-    if (length(a) != length(b) || anyNA(a) || anyNA(b)) return(FALSE)
-    rel <- abs(a - b) / pmax(abs(a), abs(b), 1e-12)
-    if (any(rel > tol)) return(FALSE)
+# A line with its numbers masked and its runs of white space collapsed: its form, which
+# digits_within() compares number by number.
+number_skeleton <- function(s) {
+  if (!length(s)) return(character())
+  gsub("\\s+", " ", trimws(gsub(number_re(), "#", s, perl = TRUE)))
+}
+
+number_re <- function() "[-+]?(?:[0-9]+\\.?[0-9]*|\\.[0-9]+)(?:[eE][-+]?[0-9]+)?"
+
+# TRUE where two forms (number_skeleton()) are the same, NA lines included.
+same_form <- function(a, b) (is.na(a) & is.na(b)) | (!is.na(a) & !is.na(b) & a == b)
+
+# Pairs the forms in `x` with those in `y` one to one, in order: TRUE for the elements of
+# each that have a partner of the same form in the other.
+pair_forms <- function(x, y) {
+  u <- unique(c(x, y))
+  kx <- paste(match(x, u), rank_in_group(match(x, u)))
+  ky <- paste(match(y, u), rank_in_group(match(y, u)))
+  list(x = kx %in% ky, y = ky %in% kx)
+}
+
+# The rank of each element among the elements of its group, in order.
+rank_in_group <- function(g) {
+  r <- integer(length(g))
+  o <- order(g, seq_along(g))
+  r[o] <- sequence(rle(g[o])$lengths)
+  r
+}
+
+# The line diff of a version's two runs, as run_noise() keeps it. Rows whose lines differ
+# only in numbers within `tol` are no difference. A "~" row whose two lines have the
+# same form is one line whose numbers moved. The lines of the other changed rows (a "-"
+# row has one in the first run, a "+" row one in the second, a "~" row of two forms one
+# in each) are paired one to one with lines of the same form in the other run: those
+# paired were printed elsewhere, those left come and go. Returns the lines of the
+# changed rows (`all`), those that come and go (`unpaired`), the number of lines that
+# differ (`n`: a changed row is one, and so is a "-" and a "+" row of the same form) and,
+# for real_changes(), where the lines of the changed rows (`changed`) and those that
+# come and go (`unpaired`) are in the first run (`a`) and in the second (`b`), and the
+# forms of the lines that come and go (`extra`) in each run.
+changed_lines <- function(rows, tol) {
+  rows <- rows %||% list()
+  op <- vapply(rows, `[[`, "", 1L)
+  a <- vapply(rows, `[[`, "", 2L)
+  b <- vapply(rows, `[[`, "", 3L)
+  i <- cumsum(op != "+")  # where a row's line is in the first run
+  j <- cumsum(op != "-")  # and in the second
+  ch <- op != "=" & !digits_within(op, a, b, tol)
+  fa <- number_skeleton(a)
+  fb <- number_skeleton(b)
+  moved <- ch & op == "~" & same_form(fa, fb)
+  ha <- which(ch & !moved & op != "+")
+  hb <- which(ch & !moved & op != "-")
+  p <- pair_forms(fa[ha], fb[hb])
+  ua <- ha[!p$x]
+  ub <- hb[!p$y]
+  dels <- which(ch & op == "-")
+  ins <- which(ch & op == "+")
+  # the lines of the rows chosen on each side, row by row
+  lines_of <- function(ka, kb) unique(c(a[ka], b[kb])[order(c(2L * ka - 1L, 2L * kb))])
+  in_a <- which(ch & op != "+")
+  in_b <- which(ch & op != "-")
+  list(all = lines_of(in_a, in_b), unpaired = lines_of(ua, ub),
+       n = sum(ch) - sum(pair_forms(fa[dels], fb[ins])$x),
+       at = list(changed = list(a = i[in_a], b = j[in_b]), unpaired = list(a = i[ua], b = j[ub]),
+                 extra = list(a = fa[ua], b = fb[ub])))
+}
+
+# What real_changes() needs of a version to compare its run `run` ("a" or "b") with the
+# other version's: where in that run the lines that differ between the version's runs
+# are (`changed`) and those that come and go (`unpaired`), and the forms of the lines
+# its other run prints beyond it (`extra`). NULL when the stream does not differ.
+line_view <- function(z, stream, run) {
+  w <- z$lines[[stream]]
+  if (is.null(w)) return(NULL)
+  other <- if (run == "a") "b" else "a"
+  list(changed = w$changed[[run]], unpaired = w$unpaired[[run]], extra = w$extra[[other]])
+}
+
+# The changed rows of a line diff between the versions (between their first runs, or
+# between their second runs), without the lines that are noise. `vb` and `vc` are each
+# version's line_view() for the runs compared, NULL for a version whose runs print the
+# same lines; without either, every changed row is kept. A form is a line with its
+# numbers masked (number_skeleton()).
+# - A "~" row whose two lines have the same form is noise, both lines, when either line
+#   is where its version's runs differ.
+# - The other rows are taken line by line: the baseline's lines ("-" rows and "~" rows of
+#   two forms) and the candidate's ("+" rows and "~" rows of two forms), in four steps.
+#   1. A line its version's runs do not share (the diff of the two runs found no line of
+#      its form in the other run for it) comes and goes, and is noise.
+#   2. Of the other lines, a line of the baseline and one of the candidate of the same
+#      form are noise together when one of them is where its version's runs differ (the
+#      line was printed elsewhere), paired so that as many lines as can be are left out.
+#   3. A line still left is noise when it can be paired with a line of the same form of
+#      the other version that comes and goes (step 1), each such line paired once.
+#   4. Of the lines still left, as many of each form as the other version's other run
+#      prints beyond the run compared are noise: that run lacks them.
+#   A pair in step 2 leaves out two lines, and a partner or a count in steps 3 and 4 one,
+#   so pairs come first: the steps leave out as many lines as can be.
+# When no line is noise, every changed row is kept. Otherwise the lines that are not
+# noise are compared as usual: in each run of changed rows they are paired again, as
+# line_diff() pairs a run, so that a line is compared with a line of the other version
+# that is compared too, not with one that is noise (in a "~" row of two forms, one line
+# can be noise and the other not).
+real_changes <- function(rows, vb, vc) {
+  ops <- vapply(rows, `[[`, "", 1L)
+  if (is.null(vb) && is.null(vc)) return(rows[ops != "="])
+  k <- which(ops != "=")
+  i <- cumsum(ops != "+")[k]  # where a row's baseline line is in the baseline's run
+  j <- cumsum(ops != "-")[k]  # and its candidate line in the candidate's
+  op <- ops[k]
+  fa <- number_skeleton(vapply(rows[k], `[[`, "", 2L))
+  fb <- number_skeleton(vapply(rows[k], `[[`, "", 3L))
+  moved_a <- i %in% vb$changed
+  moved_b <- j %in% vc$changed
+  same <- op == "~" & same_form(fa, fb)
+  noise <- same & (moved_a | moved_b)
+  ha <- which(!same & op != "+")  # the baseline's lines, taken one by one
+  hb <- which(!same & op != "-")  # and the candidate's
+  ga <- i[ha] %in% vb$unpaired    # 1. those that come and go
+  gb <- j[hb] %in% vc$unpaired
+  na <- ga
+  nb <- gb
+  la <- which(!na)                # 2. pairs of the others
+  lb <- which(!nb)
+  p <- pair_moved(fa[ha][la], moved_a[ha][la], fb[hb][lb], moved_b[hb][lb])
+  na[la[p$x]] <- TRUE
+  nb[lb[p$y]] <- TRUE
+  la <- which(!na)                # 3. partners that come and go
+  na[la[pair_forms(fa[ha][la], fb[hb][gb])$x]] <- TRUE
+  lb <- which(!nb)
+  nb[lb[pair_forms(fb[hb][lb], fa[ha][ga])$x]] <- TRUE
+  na[!na] <- up_to(fa[ha][!na], vc$extra)  # 4. the other version's surplus
+  nb[!nb] <- up_to(fb[hb][!nb], vb$extra)
+  noise_a <- noise_b <- noise  # the rows whose baseline line, or candidate line, is noise
+  noise_a[ha] <- na
+  noise_b[hb] <- nb
+  if (!any(noise_a) && !any(noise_b)) return(rows[k])
+  # the lines left of each run of changed rows (between two lines both versions print)
+  # are paired again, as line_diff() pairs a run: the baseline's in order with the
+  # candidate's
+  run <- cumsum(c(TRUE, diff(k) > 1L))
+  ka <- which(op != "+" & !noise_a)
+  kb <- which(op != "-" & !noise_b)
+  ends <- seq_len(max(run))
+  left <- c(lapply(rows[k[ka]], function(r) c("-", r[[2]], "")), lapply(rows[k[kb]], function(r) c("+", "", r[[3]])),
+            rep(list(c("=", "", "")), max(run)))
+  # by run: its baseline lines, its candidate lines, then a line that ends it
+  at <- order(c(run[ka], run[kb], ends), rep(1:3, c(length(ka), length(kb), max(run))), c(ka, kb, ends))
+  rest <- pair_ops(left[at])
+  rest[vapply(rest, `[[`, "", 1L) != "="]
+}
+
+# TRUE for as many of the lines of forms `f` (the first ones, in order) as there are
+# lines of each form in `extra`.
+up_to <- function(f, extra) {
+  if (!length(f) || !length(extra)) return(logical(length(f)))
+  u <- unique(f)
+  g <- match(f, u)
+  rank_in_group(g) <= tabulate(match(extra, u), length(u))[g]
+}
+
+# Pairs lines of the baseline (forms `fx`, `mx` TRUE where its version's runs differ)
+# with lines of the candidate (`fy`, `my`), one to one and of the same form, so that each
+# pair has a line where its version's runs differ, with as many pairs as can be: TRUE
+# for the lines paired.
+pair_moved <- function(fx, mx, fy, my) {
+  px <- logical(length(fx))
+  py <- logical(length(fy))
+  link <- function(kx, ky) {
+    p <- pair_forms(fx[kx], fy[ky])
+    px[kx[p$x]] <<- TRUE
+    py[ky[p$y]] <<- TRUE
   }
-  TRUE
+  link(which(mx), which(!my))
+  link(which(!mx), which(my))
+  link(which(mx & !px), which(my & !py))
+  list(x = px, y = py)
 }
 
 diff_detail <- function(rows) {
@@ -623,13 +1078,25 @@ diff_detail <- function(rows) {
   sprintf("%d line(s) changed, %d removed, %d added", sum(ops == "~"), sum(ops == "-"), sum(ops == "+"))
 }
 
+# Whether a changed row of the first runs' line diff is steady: each of its lines is
+# printed as often in both runs of the baseline (`a1`, `a2`) and as often in both runs
+# of the candidate (`b1`, `b2`), and not as often by the two versions. Such a change
+# shows between the second runs too, wherever their line diff puts it; numbers that
+# straddle tol between the runs are not steady, as their lines differ.
+steady_change <- function(r, a1, a2, b1, b2) {
+  n <- function(s, x) sum(x == s, na.rm = TRUE)
+  lines <- unique(c(if (r[[1]] != "+") r[[2]], if (r[[1]] != "-") r[[3]]))
+  all(vapply(lines, function(s) n(s, a1) == n(s, a2) && n(s, b1) == n(s, b2) && n(s, a1) != n(s, b1), logical(1)))
+}
+
 first_change <- function(rows, side) {
   for (r in rows) if (r[[1]] != "=") return(r[[side]])
   NA_character_
 }
 
-# Numbers that moved (relative change above tol, or an NA appearing or going away),
-# tiny differences below tol (counted), changed short strings, paths one side lacks.
+# Numbers that moved (relative change above tol, an NA appearing or going away, or an
+# infinite value becoming finite or changing sign), tiny differences below tol
+# (counted), changed short strings, paths one side lacks.
 value_diff <- function(va, vb, tol) {
   # paths must be unique for the merge; the runner numbers repeated ones
   va$path <- number_duplicate_paths(va$path)
@@ -646,7 +1113,9 @@ value_diff <- function(va, vb, tol) {
   diff <- abs(m$value.a - m$value.b)
   rel <- diff / pmax(abs(m$value.a), 1e-12)
   na_flip <- num & (is.na(m$value.a) != is.na(m$value.b))
-  changed <- num & ((!is.na(rel) & rel > tol & diff > 1e-10) | na_flip)
+  inf_flip <- num & !is.na(m$value.a) & !is.na(m$value.b) &
+    (is.infinite(m$value.a) | is.infinite(m$value.b)) & m$value.a != m$value.b
+  changed <- num & ((!is.na(rel) & rel > tol & diff > 1e-10) | na_flip | inf_flip)
   tiny <- num & !changed & !is.na(rel) & rel > 1e-8 & diff > 1e-12
   txt_changed <- both & (!is.na(m$text.a) | !is.na(m$text.b)) & !mapply(identical, m$text.a, m$text.b)
   ord <- order(match(m$path, unique(c(va$path, vb$path))))
@@ -662,6 +1131,35 @@ value_diff <- function(va, vb, tol) {
     only_base = pick(in_a & !in_b, c("path", "value.a", "text.a")),
     only_cand = pick(!in_a & in_b, c("path", "value.b", "text.b"))
   )
+}
+
+# The numbers and short strings of a step compared between the versions. Paths that
+# differ between the two runs of a version (`noisy`) are left out and counted. With two
+# runs per version, a number or string counts as moved only when it moved between every
+# run of the baseline and every run of the candidate, as slower and faster need every
+# timing beyond the other version's; those that moved between some runs only are
+# counted (`n_some_runs`).
+moved_values <- function(base, cand, noisy, tol) {
+  keep <- function(v) if (is.null(v)) NULL else v[!v$path %in% noisy, , drop = FALSE]
+  out <- value_diff(keep(base[[1]]), keep(cand[[1]]), tol)
+  if (length(noisy)) out$n_unstable <- length(noisy)
+  moved <- function(v) vapply(c(v$changed, v$text_changed), function(r) as.character(r[[1]]), "")
+  # nothing moved between the first runs: the other pairs of runs cannot add a change
+  if (!length(moved(out))) return(out)
+  pairs <- list(list(base[[2]], cand[[2]]), list(base[[1]], cand[[2]]), list(base[[2]], cand[[1]]))
+  pairs <- Filter(function(p) !is.null(p[[1]]) && !is.null(p[[2]]), pairs)
+  if (!length(pairs)) return(out)
+  everywhere <- Reduce(intersect, lapply(pairs, function(p) moved(value_diff(keep(p[[1]]), keep(p[[2]]), tol))),
+                       moved(out))
+  some <- setdiff(moved(out), everywhere)
+  if (length(some)) {
+    within <- function(rows) Filter(function(r) r[[1]] %in% everywhere, rows)
+    out$changed <- within(out$changed)
+    out$text_changed <- within(out$text_changed)
+    out$n_changed <- length(out$changed)
+    out$n_some_runs <- length(some)
+  }
+  out
 }
 
 rel_change <- function(a, b) {
@@ -690,9 +1188,16 @@ pixel_share <- function(a, b) {
   mean(differ)
 }
 
-plot_detail <- function(share) {
-  if (is.null(share) || !length(share) || all(is.na(share))) return("image checksums differ")
-  sprintf("%s of pixels differ", paste(ifelse(is.na(share), "size changed", fmt_share(share)), collapse = ", "))
+# The detail of a plot_changed row: the share of differing pixels of each image
+# compared, and the images left out because their drawing differs between runs.
+plot_detail <- function(share, skipped = integer()) {
+  out <- if (is.null(share) || !length(share) || all(is.na(share))) "image checksums differ" else
+    sprintf("%s of pixels differ", paste(ifelse(is.na(share), "size changed", fmt_share(share)), collapse = ", "))
+  if (length(skipped) == 1L) out <- sprintf("%s; image %d differs between runs and is not compared", out, skipped)
+  if (length(skipped) > 1L) {
+    out <- sprintf("%s; images %s differ between runs and are not compared", out, paste(skipped, collapse = ", "))
+  }
+  out
 }
 
 fmt_share <- function(x) {

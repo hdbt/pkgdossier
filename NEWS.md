@@ -7,6 +7,66 @@
   `write_dossier_md()` puts on the summary's first line, and posts one when there
   is none. Repositories that copied the template should copy it again.
 
+* The two runs of a version are compared with each other by the rules used between
+  versions, and only what differs between them is left out of the comparison: the
+  lines of output, numbers, element names, warnings and condition classes that
+  differ, and the images whose drawing differs. A step used to be set aside whole as
+  `unstable` when anything differed, even the last bit of one number (floating-point
+  noise from a multithreaded BLAS, say), which hid its other differences: a new error,
+  a removed element, a new warning. Such a step now keeps its `unstable` row, whose
+  `detail` says what was left out, next to what the rest of it shows. A step whose
+  only difference is `unstable` still has status `"unstable"`, and a step whose runs
+  disagree on whether it errors, runs or runs to its end is still not compared at all.
+  A number now counts as moved only when it moved between every run of the baseline
+  and every run of the candidate, and output counts as changed only when the second
+  runs, where there are any, show the change too. Accepted `unstable` rules still
+  match, but the differences these steps newly show are not accepted yet, so
+  `check_differences()` may report them.
+
+* Timed repeats no longer change what later steps see, where the runner can see the
+  change. A repeat runs in a child of the scenario's environment, which keeps its
+  assignments but not changes made in place: a step that added to an R6 object, an
+  environment or a closure's state, or assigned to a data.table with `:=`, did so
+  again in every repeat, and later steps saw other values than the vignette's readers.
+  Such a step is no longer repeated, nor one that assigns with `<<-` or `assign()`
+  into another environment, also through a function it calls (a helper from an
+  earlier step). Once a repeat fails or changes what later steps use, the repeats
+  stop, none is kept, and what that repeat changed is put back (a failed repeat used
+  to be timed as well). The step is then timed by the captured runs of both versions,
+  too few timings to be labelled `slower` or `faster`, and its `not_repeated` says
+  why. Calling methods that only read an object, or filtering a data.table, is still
+  repeated. A change the runner cannot see is repeated, as before: in a data frame
+  changed by `data.table::set()`, in an object nested more than three levels down or
+  behind an external pointer, or outside R; `?run_scenarios` lists the limits. The
+  runner changed, so the first `run_scenarios()` after upgrading makes every run
+  again, and `compare_runs()` warns about runs that another version of pkgdossier
+  made.
+
+* A package's load-time options no longer disappear after the first scenario that
+  loads it. The options a scenario added were removed after it, including those a
+  package sets as it loads (data.table's `datatable.verbose`), while the package
+  stayed loaded, so in later scenarios data.table's queries failed with "verbose must
+  be TRUE or FALSE" under both versions, and were left out of the comparison. The
+  packages the scenarios' code names are now loaded before the first scenario, and
+  their options are part of the state each scenario starts from. A timed step whose
+  repeat leaves a `sink()` open no longer makes the runner fail.
+
+* Comparing long output is much faster. The line diff fills its table one
+  anti-diagonal at a time, and takes runs of changed lines whole: an output of 2,000
+  lines changed at both ends took 5 to 20 seconds to diff, and a wholly replaced one
+  of 16,000 lines several seconds. Its rows are the same as before, so accepted rules
+  that match the first changed line of an `output_changed` difference still apply.
+
+* `value_moved` also reports an infinite number that became finite or changed sign,
+  and printed numbers no further apart than 1e-10 (floating-point noise around zero,
+  `0` and `2.220446e-16`) are no longer `output_changed`, as collected numbers already
+  were not. `write_dossier_json()` writes infinite numbers in a step's `values` as the
+  strings `"Inf"` and `"-Inf"`; they were `null`. In `differences(group = TRUE)`, a
+  `detail` that differs between the steps of a group is left empty.
+
+* In the report, a plot card's Flip and Differences views show the first image whose
+  drawing changed, not always the step's first image.
+
 # pkgdossier 0.1.0
 
 First release.

@@ -19,7 +19,9 @@ compare_runs(
 \arguments{
 \item{d}{A \code{\link[=dossier]{dossier()}}.}
 
-\item{tol}{Relative tolerance for numbers.}
+\item{tol}{Relative tolerance for numbers. Numbers no more than 1e-10 apart count as
+equal whatever their relative change (floating-point noise around zero), as values
+and in printed lines, also with \code{tol = 0}.}
 
 \item{min_time, min_ratio}{Timing rule: only steps whose median takes at least
 \code{min_time} seconds in one version are labelled, and only when the median ratio
@@ -64,13 +66,13 @@ intended: that judgement is left to the reader.
 \details{
 \tabular{lll}{
    Kind \tab Rule \tab Severity \cr
-   \code{unstable} \tab the two runs of one version disagree; the step is not compared further \tab 0 \cr
+   \code{unstable} \tab the two runs of one version disagree beyond \code{tol} (see "Determinism"); what disagrees is not compared \tab 0 \cr
    \code{error_new} \tab the step errors only under the candidate \tab 1 \cr
    \code{field_removed} \tab an element path (\code{x$a$b}, \code{x@slot}, a data-frame column) only in the baseline \tab 1 \cr
    \code{condition_class_changed} \tab an error or warning with the same message but a different class \tab 2 \cr
-   \code{value_moved} \tab a number whose relative change exceeds \code{tol}, a number that became or stopped being \code{NA}, or a short string that changed \tab 2 \cr
+   \code{value_moved} \tab a number whose relative change exceeds \code{tol} and that moved by more than 1e-10, a number that became or stopped being \code{NA}, an infinite number that became finite or changed sign, or a short string that changed \tab 2 \cr
    \code{warning_new} \tab a warning message only the candidate gives \tab 2 \cr
-   \code{output_changed} \tab the console transcript or the printed value differs (one row per stream), unless every changed line differs only in printed numbers within \code{tol} \tab 3 \cr
+   \code{output_changed} \tab the console transcript or the printed value differs (one row per stream), unless every changed line differs only in printed numbers within \code{tol} or no more than 1e-10 apart \tab 3 \cr
    \code{plot_changed} \tab the PNG files differ (checksum) or their number differs; with the png package, the share of differing pixels is reported, and images whose share is at most \code{plot_tol} are not labelled \tab 3 \cr
    \code{slower}, \code{faster} \tab for timed steps of \code{min_time} seconds or more with at least \code{min_timings} timings per version: the candidate's timings all lie above (below) the baseline's by more than 5 ms (half the Windows timer tick) and the median ratio is beyond \code{min_ratio} \tab 3 \cr
    \code{warning_gone} \tab a warning message only the baseline gives \tab 4 \cr
@@ -111,6 +113,43 @@ further. Numbers that differ by less than \code{tol} are counted,
 not listed: such differences come from optimisers and floating point, not from a
 change in method.
 
+\strong{Determinism.} With \code{order = "abba"} each version ran twice, and its two runs of
+a step are first compared with each other, by the same rules. What differs between
+them comes from the step (unseeded randomness, a clock), not from the version, and is
+left out of the comparison of the versions: the numbers and short strings, the
+element names, the warnings (also when only their numbers differ, as a convergence
+warning that names its gradient), the condition classes, the images whose drawing
+differs (when both versions draw as many images), the number of images, and the
+lines of the console output and of the printed value that differ. The step gets an
+\code{unstable} difference that says what was left out (\code{detail}), and the rest of the
+step is compared as usual; a step whose only difference is \code{unstable} has status
+\code{"unstable"}. When one run errors and the other does not, one run does not run the
+step, or both error but in one R stopped in it, it timed out or pkgdossier could not
+capture it, nothing in the step is compared. With two runs per version, a number or
+short string counts as moved only when it moved between every run of the baseline
+and every run of the candidate, as \code{slower} and \code{faster} need every timing beyond
+the other version's; in the same way, the console output or the printed value has
+changed only when it changed both between the first runs and between the second
+runs, beyond numbers within \code{tol} (a changed line that each version prints alike in
+both of its runs has changed between the second runs too, wherever their line diff
+puts it).
+
+Lines are left out by where they are and by how many lines of each form (the line
+with its numbers masked) the runs print, not by their text. Two lines of the same
+form that the comparison of the versions puts side by side are left out when either
+sits where its version's two runs differ. Of the other changed lines, a line comes
+and goes, and is left out, when the line diff of its version's two runs finds no line
+of its form for it in the other run. A line of the baseline and a line of the
+candidate of the same form are left out together when one of them sits where its
+version's runs differ (the line was printed elsewhere, or its numbers moved), each
+line in one such pair at most. A line still left is left out when the other version
+has a changed line of its form that comes and goes, each such line taken once. Of the
+lines still left, as many of each form are left out as the other version's other run
+prints beyond the run they are compared with. The other lines are compared as usual,
+each beside a line of the other version that is compared too, not beside one left
+out, so a version that prints fewer lines of a form whose numbers move (a timing line
+per chain, and fewer chains) has \code{output_changed}.
+
 \strong{NEWS candidates.} The candidate's NEWS (\code{NEWS.md} or a plain-text \code{NEWS}, at
 the top level or in \verb{inst/}, or else \code{inst/NEWS.Rd} through the news database R
 builds when installing it) is read from the sections written after the baseline's
@@ -133,13 +172,17 @@ This finds candidates only; whether a bullet covers the change is for the reader
 The comparison reads the stored runs and takes their order and repeats from them.
 It stops when a version was prepared again after its runs were made (its NEWS and
 provenance would no longer describe them), and warns when the dossier's run
-settings differ from those the runs were made with; \code{\link[=run_scenarios]{run_scenarios()}} makes them
-again. Comparing is cheap: call it again with other tolerances, without running
-anything. Timings are shown but no step is labelled \code{slower} or \code{faster} when runs
-went at the same time, or when some runs were reused from an earlier call while
-others were made anew (after a fix, the baseline's runs are reused): ABBA's
-balance against drift in machine load holds only within one call.
-\code{run_scenarios(d, force = TRUE)} makes all runs together.
+settings differ from those the runs were made with, or when another version of
+pkgdossier made them; \code{\link[=run_scenarios]{run_scenarios()}} makes them again. Comparing is cheap: call
+it again with other tolerances, without running anything. Timings are shown but no
+step is labelled \code{slower} or \code{faster} when runs went at the same time, or when some
+runs were reused from an earlier call while others were made anew (after a fix,
+the baseline's runs are reused): ABBA's balance against drift in machine load holds
+only within one call. \code{run_scenarios(d, force = TRUE)} makes all runs together. A
+timed step that was not repeated in some run (it changes in place an object later
+steps use or assigns outside its own environment, what it changes could not be
+checked, or a repeat failed or changed such an object; see \code{\link[=run_scenarios]{run_scenarios()}}) is
+timed by its captured runs under both versions, and is not labelled either.
 }
 \examples{
 \donttest{

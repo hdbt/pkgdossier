@@ -62,8 +62,8 @@ The verdict line counts four things:
   steps count once.
 - **Other differences** (severity 2 to 4): numbers that moved, new warnings, changed
   output, plots and timings, and additions and fixes.
-- **Unstable steps**: the two runs under one version disagreed, so the step could
-  not be compared.
+- **Unstable steps**: the two runs under one version disagreed; what disagreed was
+  left out of the comparison.
 - **Scenario problems**: steps that error under both versions.
 
 "Nothing severe" is the verdict to aim for, but it does not mean nothing changed for
@@ -76,10 +76,14 @@ differences with the two versions' output side by side, step by step.
 
 ## Clear what cannot be compared
 
-Two kinds of step give no evidence about your change. Deal with them first.
+Two kinds of step give little or no evidence about your change. Deal with them first.
 
-An **unstable** step disagrees with itself: its two runs under one version differ.
-The seed is set before every step and temporary paths and memory addresses are
+An **unstable** step disagrees with itself: its two runs under one version differ
+beyond the tolerance, in a line of output, a number, a warning or a plot. What differs
+is left out of the comparison and the rest of the step is compared, so a change in
+that part goes unseen; when one run errors and the other does not (or one does not run
+the step, or does not run it to its end), nothing in the step is compared. The seed is
+set before every step and temporary paths and memory addresses are
 masked, so what is left is usually the clock: a step that re-seeds from the time
 (`set.seed(NULL)`), prints how long something took, or shows today's date. In the
 example, `noisy()` re-seeds from the clock. The scenarios come from the release's

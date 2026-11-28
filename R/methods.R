@@ -87,9 +87,11 @@ group_differences <- function(d) {
     news <- d$news[i][!is.na(d$news[i])]
     # the real path when every occurrence has it, the pattern (`*$...`) otherwise
     path <- if (length(unique(d$path[i])) == 1L) d$path[i[1]] else pattern[i[1]]
+    # a detail that differs between the occurrences says nothing about all of them
+    detail <- if (length(unique(d$detail[i])) == 1L) d$detail[i[1]] else NA_character_
     data.frame(kind = d$kind[i[1]], severity = d$severity[i[1]], path = path,
                base = d$base[i[1]], cand = d$cand[i[1]], rel_change = d$rel_change[i[1]],
-               detail = d$detail[i[1]], n = length(i), steps = length(where),
+               detail = detail, n = length(i), steps = length(where),
                where = paste0(paste(utils::head(where, 3L), collapse = ", "),
                               if (length(where) > 3L) sprintf(" and %d more", length(where) - 3L) else ""),
                scenario = d$scenario[i[1]], step = d$step[i[1]], label = d$label[i[1]],
@@ -158,6 +160,13 @@ print.pkgdossier_comparison <- function(x, ...) {
     cat(sprintf("\nTimings: %d timed step(s) have fewer than %d timings per version, too few to label slower or faster; raise reps.\n",
                 m$timing_unlabelled, m$min_timings))
   }
+  if (isTRUE(m$timing_not_repeated > 0L)) {
+    cat(sprintf(paste("\nTimings: %d timed step(s) were not repeated, because they change objects later steps use",
+                      "or assign outside their own environment, what they change could not be checked, or a",
+                      "repeat failed or changed such an object; their times come from the captured runs and are",
+                      "not labelled.\n"),
+                m$timing_not_repeated))
+  }
   if (!is.null(m$accept)) cat("\n", accept_line(m$accept, n_accepted), "\n", sep = "")
   cv <- m$coverage
   if (!is.null(cv) && cv$exported > 0L) {
@@ -205,8 +214,9 @@ trim <- function(s, n = 40L) {
 #' @param object An `pkgdossier_comparison` from [compare_runs()].
 #' @param ... Unused.
 #' @return A data frame with one row per step: `scenario`, `step`,
-#'   `label`, `status` (`"same"`, `"changed"`, `"unstable"`, `"error_new"`,
-#'   `"error_fixed"`, `"error_both"` or `"not_run"`), `kinds` (the kinds of
+#'   `label`, `status` (`"same"`, `"changed"`, `"unstable"` (its only difference is
+#'   that the two runs of a version disagree; see "Determinism" in [compare_runs()]),
+#'   `"error_new"`, `"error_fixed"`, `"error_both"` or `"not_run"`), `kinds` (the kinds of
 #'   difference, comma separated), `n` (number of differences), `news` (number of
 #'   candidate NEWS bullets naming a function the step uses), and the median elapsed
 #'   seconds under each version.
@@ -274,7 +284,14 @@ verdict_line <- function(x, d) {
   plural <- function(n, one, many = paste0(one, "s")) sprintf("%d %s", n, if (n == 1L) one else many)
   st <- step_table(x)
   n_steps <- if (is.null(st)) 0L else nrow(st)
-  compared <- if (n_steps) sum(!st$status %in% c("error_both", "unstable")) else 0L
+  # an unstable step is compared in part, unless its runs disagree on whether it
+  # errors, runs or runs to its end (or it comes from a comparison that set unstable
+  # steps aside whole)
+  whole <- unlist(lapply(x$scenarios, function(s) vapply(s$steps, function(r) {
+    identical(r$status, "error_both") || identical(r$status, "unstable") &&
+      (is.null(r$noise) || isFALSE(r$noise$base$outcome) || isFALSE(r$noise$cand$outcome))
+  }, logical(1))))
+  compared <- n_steps - sum(whole)
   if (!compared) {
     return(sprintf("Verdict: no step could be compared (%s, each erroring under both versions or unstable).",
                    plural(n_steps, "step")))

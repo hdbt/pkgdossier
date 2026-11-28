@@ -25,7 +25,9 @@
 #'   top-level expression inside runs as if typed at the console.
 #' @param label Label shown in the report.
 #' @param values Collect numbers and element names (see Details).
-#' @param time Time the step with repeats. Defaults to `TRUE` for `"fit"` steps.
+#' @param time Time the step with repeats. Defaults to `TRUE` for `"fit"` steps. A
+#'   step that changes in place an object later steps use is not repeated (see
+#'   [run_scenarios()]).
 #' @param w,h Figure size in inches for plots the step draws.
 #' @param ... Steps (`scenario()`).
 #' @param title,source Title of the scenario and where its code comes from, shown in
@@ -122,7 +124,9 @@ print.pkgdossier_scenario <- function(x, ...) {
 #'
 #' @param which Vignette file names, or help-page file names for `from_examples()`
 #'   (without extension), to use; `NULL` uses all.
-#' @param time Time each chunk (each example expression) with repeats.
+#' @param time Time each chunk (each example expression) with repeats. A chunk that
+#'   changes in place an object later chunks use is not repeated (see
+#'   [run_scenarios()]).
 #' @param values Collect numbers and element names from each chunk (each example
 #'   expression).
 #' @param path Path to a scenario file.

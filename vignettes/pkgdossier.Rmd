@@ -47,7 +47,9 @@ cmp
 Each difference has one kind, with a severity for sorting: 1 for code that breaks
 (a new error, a removed element), 2 for results that move, 3 for output, plots and
 timing, 4 for additions and fixes. `unstable` (0) marks a step whose two runs under
-one version disagree, so it cannot be compared.
+one version disagree: what disagrees is left out, and the rest of the step is
+compared. When one run errors and the other does not (or one does not run the step,
+or does not run it to its end), nothing in the step is compared.
 
 `differences()` returns them as a data frame to filter:
 
