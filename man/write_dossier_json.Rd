@@ -21,7 +21,7 @@ Its top level:
 }
 \details{
 \itemize{
-\item \code{schema} (\code{"pkgdossier"}) and \code{schema_version} (\code{"0.1.0"});
+\item \code{schema} (\code{"pkgdossier"}) and \code{schema_version} (\code{"0.2.0"});
 \item \code{meta}: package, version labels, the provenance of both versions (as recorded
 by \code{\link[=prepare_versions]{prepare_versions()}}), the run plan, the environment of the first run of
 each version (R version, dependency versions, machine, seed, repeats), machine

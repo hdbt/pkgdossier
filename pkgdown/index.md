@@ -104,6 +104,6 @@ user-facing code under both versions and reports, step by step, what changed:
 ## Citation
 
 Bulut H (2026). *pkgdossier: Compare What Users Meet Before and After a Package
-Upgrade*. R package version 0.1.0, <https://github.com/hdbt/pkgdossier>.
+Upgrade*. R package version 0.2.0, <https://github.com/hdbt/pkgdossier>.
 
 `citation("pkgdossier")` gives the same entry, with a BibTeX version.

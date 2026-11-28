@@ -65,7 +65,7 @@ write_dossier_html <- function(x, dir, notes = NULL) {
 #' the package: `system.file("schema", "dossier.schema.json", package = "pkgdossier")`.
 #' Its top level:
 #'
-#' * `schema` (`"pkgdossier"`) and `schema_version` (`"0.1.0"`);
+#' * `schema` (`"pkgdossier"`) and `schema_version` (`"0.2.0"`);
 #' * `meta`: package, version labels, the provenance of both versions (as recorded
 #'   by [prepare_versions()]), the run plan, the environment of the first run of
 #'   each version (R version, dependency versions, machine, seed, repeats), machine
@@ -181,7 +181,7 @@ dossier_data <- function(x, plot_path) {
       f
     })
   }
-  list(schema = "pkgdossier", schema_version = "0.1.0", meta = meta,
+  list(schema = "pkgdossier", schema_version = "0.2.0", meta = meta,
        differences = x$differences, differences_grouped = group_differences(x$differences),
        scenarios = scen)
 }

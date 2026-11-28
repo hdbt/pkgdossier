@@ -1,4 +1,4 @@
-# pkgdossier (development version)
+# pkgdossier 0.2.0
 
 * The GitHub Actions workflow template no longer overwrites comments that other
   workflows post as `github-actions[bot]`, such as coverage reports. It used to
@@ -61,8 +61,10 @@
   and printed numbers no further apart than 1e-10 (floating-point noise around zero,
   `0` and `2.220446e-16`) are no longer `output_changed`, as collected numbers already
   were not. `write_dossier_json()` writes infinite numbers in a step's `values` as the
-  strings `"Inf"` and `"-Inf"`; they were `null`. In `differences(group = TRUE)`, a
-  `detail` that differs between the steps of a group is left empty.
+  strings `"Inf"` and `"-Inf"`; they were `null`. The JSON's `schema_version` is now
+  `"0.2.0"`, and its schema describes the new fields (`noise`, `not_repeated` and the
+  counts that go with them). In `differences(group = TRUE)`, a `detail` that differs
+  between the steps of a group is left empty.
 
 * In the report, a plot card's Flip and Differences views show the first image whose
   drawing changed, not always the step's first image.

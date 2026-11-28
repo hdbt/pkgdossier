@@ -1,6 +1,6 @@
 Package: pkgdossier
 Title: Compare What Users Meet Before and After a Package Upgrade
-Version: 0.1.0
+Version: 0.2.0
 Authors@R:
     person("Hamid", "Bulut", email = "me@hamidbulut.com", role = c("aut", "cre"))
 Description: Runs the code users learned from a package's released version
