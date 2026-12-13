@@ -29,7 +29,9 @@ compare_runs(
 
 - tol:
 
-  Relative tolerance for numbers.
+  Relative tolerance for numbers. Numbers no more than 1e-10 apart count
+  as equal whatever their relative change (floating-point noise around
+  zero), as values and in printed lines, also with `tol = 0`.
 
 - min_time, min_ratio:
 
@@ -97,13 +99,13 @@ result: `compare_runs(cmp$dossier, tol = 1e-3)`.
 |  |  |  |
 |----|----|----|
 | Kind | Rule | Severity |
-| `unstable` | the two runs of one version disagree; the step is not compared further | 0 |
+| `unstable` | the two runs of one version disagree beyond `tol` (see "Determinism"); what disagrees is not compared | 0 |
 | `error_new` | the step errors only under the candidate | 1 |
 | `field_removed` | an element path (`x$a$b`, `x@slot`, a data-frame column) only in the baseline | 1 |
 | `condition_class_changed` | an error or warning with the same message but a different class | 2 |
-| `value_moved` | a number whose relative change exceeds `tol`, a number that became or stopped being `NA`, or a short string that changed | 2 |
+| `value_moved` | a number whose relative change exceeds `tol` and that moved by more than 1e-10, a number that became or stopped being `NA`, an infinite number that became finite or changed sign, or a short string that changed | 2 |
 | `warning_new` | a warning message only the candidate gives | 2 |
-| `output_changed` | the console transcript or the printed value differs (one row per stream), unless every changed line differs only in printed numbers within `tol` | 3 |
+| `output_changed` | the console transcript or the printed value differs (one row per stream), unless every changed line differs only in printed numbers within `tol` or no more than 1e-10 apart | 3 |
 | `plot_changed` | the PNG files differ (checksum) or their number differs; with the png package, the share of differing pixels is reported, and images whose share is at most `plot_tol` are not labelled | 3 |
 | `slower`, `faster` | for timed steps of `min_time` seconds or more with at least `min_timings` timings per version: the candidate's timings all lie above (below) the baseline's by more than 5 ms (half the Windows timer tick) and the median ratio is beyond `min_ratio` | 3 |
 | `warning_gone` | a warning message only the baseline gives | 4 |
@@ -146,6 +148,49 @@ compared no further. Numbers that differ by less than `tol` are counted,
 not listed: such differences come from optimisers and floating point,
 not from a change in method.
 
+**Determinism.** With `order = "abba"` each version ran twice, and its
+two runs of a step are first compared with each other, by the same
+rules. What differs between them comes from the step (unseeded
+randomness, a clock), not from the version, and is left out of the
+comparison of the versions: the numbers and short strings, the element
+names, the warnings (also when only their numbers differ, as a
+convergence warning that names its gradient), the condition classes, the
+images whose drawing differs (when both versions draw as many images),
+the number of images, and the lines of the console output and of the
+printed value that differ. The step gets an `unstable` difference that
+says what was left out (`detail`), and the rest of the step is compared
+as usual; a step whose only difference is `unstable` has status
+`"unstable"`. When one run errors and the other does not, one run does
+not run the step, or both error but in one R stopped in it, it timed out
+or pkgdossier could not capture it, nothing in the step is compared.
+With two runs per version, a number or short string counts as moved only
+when it moved between every run of the baseline and every run of the
+candidate, as `slower` and `faster` need every timing beyond the other
+version's; in the same way, the console output or the printed value has
+changed only when it changed both between the first runs and between the
+second runs, beyond numbers within `tol` (a changed line that each
+version prints alike in both of its runs has changed between the second
+runs too, wherever their line diff puts it).
+
+Lines are left out by where they are and by how many lines of each form
+(the line with its numbers masked) the runs print, not by their text.
+Two lines of the same form that the comparison of the versions puts side
+by side are left out when either sits where its version's two runs
+differ. Of the other changed lines, a line comes and goes, and is left
+out, when the line diff of its version's two runs finds no line of its
+form for it in the other run. A line of the baseline and a line of the
+candidate of the same form are left out together when one of them sits
+where its version's runs differ (the line was printed elsewhere, or its
+numbers moved), each line in one such pair at most. A line still left is
+left out when the other version has a changed line of its form that
+comes and goes, each such line taken once. Of the lines still left, as
+many of each form are left out as the other version's other run prints
+beyond the run they are compared with. The other lines are compared as
+usual, each beside a line of the other version that is compared too, not
+beside one left out, so a version that prints fewer lines of a form
+whose numbers move (a timing line per chain, and fewer chains) has
+`output_changed`.
+
 **NEWS candidates.** The candidate's NEWS (`NEWS.md` or a plain-text
 `NEWS`, at the top level or in `inst/`, or else `inst/NEWS.Rd` through
 the news database R builds when installing it) is read from the sections
@@ -170,7 +215,7 @@ The comparison reads the stored runs and takes their order and repeats
 from them. It stops when a version was prepared again after its runs
 were made (its NEWS and provenance would no longer describe them), and
 warns when the dossier's run settings differ from those the runs were
-made with;
+made with, or when another version of pkgdossier made them;
 [`run_scenarios()`](https://hdbt.github.io/pkgdossier/reference/run_scenarios.md)
 makes them again. Comparing is cheap: call it again with other
 tolerances, without running anything. Timings are shown but no step is
@@ -178,16 +223,28 @@ labelled `slower` or `faster` when runs went at the same time, or when
 some runs were reused from an earlier call while others were made anew
 (after a fix, the baseline's runs are reused): ABBA's balance against
 drift in machine load holds only within one call.
-`run_scenarios(d, force = TRUE)` makes all runs together.
+`run_scenarios(d, force = TRUE)` makes all runs together. A timed step
+that was not repeated in some run (it changes in place an object later
+steps use or assigns outside its own environment, what it changes could
+not be checked, or a repeat failed or changed such an object; see
+[`run_scenarios()`](https://hdbt.github.io/pkgdossier/reference/run_scenarios.md);
+with the dossier's `reseed = "scenario"` no timed step is repeated, see
+[`dossier()`](https://hdbt.github.io/pkgdossier/reference/dossier.md))
+is timed by its captured runs under both versions, and is not labelled
+either.
 
 ## Examples
 
 ``` r
-# \donttest{
+if (FALSE) { # \dontrun{
+# installs both versions of udfixture into tempdir() and runs them
 d <- example_dossier()
 prepare_versions(d, quiet = TRUE)
 run_scenarios(d, quiet = TRUE)
 cmp <- compare_runs(d)
+} # }
+# the comparison those calls make, stored in the package
+cmp <- example_comparison()
 cmp
 #> <pkgdossier comparison> udfixture 1.0.0 -> 1.1.0
 #> 3 scenario(s), 28 step(s) compared, 2 not run; abba runs, 3 timed repeats per timed step
@@ -267,34 +324,34 @@ summary(cmp)
 #> 29       intro       later             later     not_run
 #> 30       intro conditional       conditional     not_run
 #>                          kinds n news base_s cand_s
-#> 1                              0    0 0.0000 0.0000
-#> 2                              0    0 0.0000 0.0000
-#> 3                  value_moved 1    1 0.0000 0.0000
-#> 4               output_changed 1    1 0.0000 0.0000
-#> 5                 plot_changed 1    0 0.0005 0.0000
-#> 6                              0    0 0.0005 0.0005
-#> 7                              0    1 0.0030 0.0030
-#> 8                  value_moved 1    1 0.0030 0.0030
-#> 9  output_changed, value_moved 2    1 0.0030 0.0030
-#> 10                             0    1 0.0030 0.0030
-#> 11               field_removed 1    0 0.0030 0.0030
-#> 12                 field_added 1    0 0.0030 0.0030
-#> 13                   error_new 1    1 0.0020 0.0020
-#> 14                 error_fixed 1    0 0.0030 0.0020
-#> 15                 warning_new 1    0 0.0025 0.0030
-#> 16                warning_gone 1    0 0.0030 0.0025
-#> 17     condition_class_changed 1    0 0.0025 0.0025
-#> 18                      slower 1    0 0.0000 0.2500
-#> 19                      faster 1    0 0.2500 0.0000
-#> 20                    unstable 1    0 0.0030 0.0035
-#> 21                             0    0 0.0050 0.0060
-#> 22              output_changed 1    0 0.0030 0.0035
-#> 23                             0    0 0.0030 0.0025
-#> 24     condition_class_changed 1    0 0.0050 0.0045
-#> 25                 value_moved 1    0 0.0030 0.0030
-#> 26                             0    0 0.0040 0.0035
-#> 27                             0    1 0.0030 0.0025
-#> 28                             0    0 0.0025 0.0025
+#> 1                              0    0  0.000  0.000
+#> 2                              0    0  0.000  0.000
+#> 3                  value_moved 1    1  0.000  0.000
+#> 4               output_changed 1    1  0.000  0.000
+#> 5                 plot_changed 1    0  0.000  0.000
+#> 6                              0    0  0.000  0.000
+#> 7                              0    1  0.040  0.070
+#> 8                  value_moved 1    1  0.045  0.010
+#> 9  output_changed, value_moved 2    1  0.035  0.015
+#> 10                             0    1  0.020  0.030
+#> 11               field_removed 1    0  0.025  0.020
+#> 12                 field_added 1    0  0.040  0.015
+#> 13                   error_new 1    1  0.010  0.065
+#> 14                 error_fixed 1    0  0.015  0.015
+#> 15                 warning_new 1    0  0.035  0.010
+#> 16                warning_gone 1    0  0.065  0.070
+#> 17     condition_class_changed 1    0  0.035  0.080
+#> 18                      slower 1    0  0.000  0.315
+#> 19                      faster 1    0  0.295  0.000
+#> 20                    unstable 1    0  0.020  0.010
+#> 21                             0    0  0.080  0.070
+#> 22              output_changed 1    0  0.030  0.075
+#> 23                             0    0  0.030  0.055
+#> 24     condition_class_changed 1    0  0.050  0.025
+#> 25                 value_moved 1    0  0.020  0.075
+#> 26                             0    0  0.045  0.065
+#> 27                             0    1  0.040  0.095
+#> 28                             0    0  0.055  0.060
 #> 29                             0    0     NA     NA
 #> 30                             0    0     NA     NA
 differences(cmp, kind = "value_moved")
@@ -313,5 +370,4 @@ differences(cmp, kind = "value_moved")
 #> 2   FALSE    FALSE            <NA>
 #> 3   FALSE    FALSE            <NA>
 #> 4    TRUE    FALSE            <NA>
-# }
 ```

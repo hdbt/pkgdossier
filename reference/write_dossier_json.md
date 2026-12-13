@@ -28,7 +28,7 @@ write_dossier_json(x, path)
 
 ## Details
 
-- `schema` (`"pkgdossier"`) and `schema_version` (`"0.1.0"`);
+- `schema` (`"pkgdossier"`) and `schema_version` (`"0.2.0"`);
 
 - `meta`: package, version labels, the provenance of both versions (as
   recorded by
@@ -51,20 +51,24 @@ write_dossier_json(x, path)
   (numbers compared, changed, tiny, only on one side), `struct` (element
   paths only in one version), `time` (median, min, max and number of
   timings per version), `plot` (whether the images differ, and the image
-  files relative to the work folder), `news` (candidate NEWS bullets)
-  and `news_functions` (the package functions the step uses).
+  files relative to the work folder), `news` (candidate NEWS bullets),
+  `news_functions` (the package functions the step uses), `unstable` and
+  `noise` (whether and where the two runs of each version disagree:
+  those parts are not compared, or the whole step when the runs disagree
+  on whether it errors, runs or runs to its end) and `not_repeated` (why
+  a timed step was not repeated under a version).
+
+Missing values are `null`. JSON has no infinite numbers: in the rows of
+a step's `values` they are the strings `"Inf"` and `"-Inf"`, elsewhere
+`null`.
 
 ## Examples
 
 ``` r
-# \donttest{
-d <- example_dossier()
-prepare_versions(d, quiet = TRUE)
-run_scenarios(d, quiet = TRUE)
-cmp <- compare_runs(d)
+cmp <- example_comparison()
 json <- write_dossier_json(cmp, file.path(tempdir(), "dossier.json"))
 names(jsonlite::fromJSON(json, simplifyVector = FALSE))
 #> [1] "schema"              "schema_version"      "meta"               
 #> [4] "differences"         "differences_grouped" "scenarios"          
-# }
+unlink(json)
 ```

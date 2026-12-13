@@ -50,7 +50,10 @@ scenario(id, ..., title = id, source = "")
 
 - time:
 
-  Time the step with repeats. Defaults to `TRUE` for `"fit"` steps.
+  Time the step with repeats. Defaults to `TRUE` for `"fit"` steps. A
+  step that changes in place an object later steps use is not repeated
+  (see
+  [`run_scenarios()`](https://hdbt.github.io/pkgdossier/reference/run_scenarios.md)).
 
 - w, h:
 

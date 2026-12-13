@@ -56,14 +56,10 @@ is reused and the function says so.
 ## Examples
 
 ``` r
-# \donttest{
+if (FALSE) { # \dontrun{
+# installs both versions of udfixture into tempdir()
 d <- example_dossier()
 vers <- prepare_versions(d)
-#> base: tarball /home/runner/work/_temp/Library/pkgdossier/extdata/udfixture_1.0.0.tar.gz unchanged, reusing the installed copy
-#> cand: tarball /home/runner/work/_temp/Library/pkgdossier/extdata/udfixture_1.1.0.tar.gz unchanged, reusing the installed copy
-#> base udfixture 1.0.0  sha256 fd0de4ff9fef  packaged 2026-11-06 15:33:45 UTC; root
-#> cand udfixture 1.1.0  sha256 0eaefa1ba295  packaged 2026-11-06 15:33:45 UTC; root
 vers$cand$version
-#> [1] "1.1.0"
-# }
+} # }
 ```

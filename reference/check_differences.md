@@ -52,11 +52,7 @@ in the same order.
 ## Examples
 
 ``` r
-# \donttest{
-d <- example_dossier()
-prepare_versions(d, quiet = TRUE)
-run_scenarios(d, quiet = TRUE)
-cmp <- compare_runs(d)
+cmp <- example_comparison()
 try(check_differences(cmp, max_severity = 1))
 #> Error : 5 difference(s) of severity 1 or more severe are not accepted:
 #>   unstable api/noisy 
@@ -65,5 +61,4 @@ try(check_differences(cmp, max_severity = 1))
 #>   argument_new_required (namespace)/extend_result keep
 #>   argument_removed (namespace)/warn_gone verbose
 #> Accept the intended ones with accept_differences().
-# }
 ```

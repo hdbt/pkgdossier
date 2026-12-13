@@ -49,11 +49,7 @@ posts this summary as a comment.
 ## Examples
 
 ``` r
-# \donttest{
-d <- example_dossier()
-prepare_versions(d, quiet = TRUE)
-run_scenarios(d, quiet = TRUE)
-cmp <- compare_runs(d)
+cmp <- example_comparison()
 cat(write_dossier_md(cmp))
 #> <!-- pkgdossier -->
 #> ### pkgdossier: udfixture 1.0.0 -> 1.1.0
@@ -104,8 +100,7 @@ cat(write_dossier_md(cmp))
 #> 
 #> Scenario problems (error under both versions): api/err_class.
 #> 
-#> Not compared, because two runs of one version disagree: 1.0.0 api/noisy; 1.1.0 api/noisy.
+#> Two runs of one version disagree in these steps, and what disagrees is not compared: 1.0.0 api/noisy; 1.1.0 api/noisy.
 #> 
-#> <sub>pkgdossier 0.1.0, R version 4.6.2 (2026-10-29), abba runs, 3 timed repeat(s) per timed step.</sub>
-# }
+#> <sub>pkgdossier 0.2.0, R version 4.5.1 (2025-06-13 ucrt), abba runs, 3 timed repeat(s) per timed step.</sub>
 ```

@@ -80,11 +80,7 @@ none; `NA` when the candidate has no NEWS file that could be read), and
 ## Examples
 
 ``` r
-# \donttest{
-d <- example_dossier()
-prepare_versions(d, quiet = TRUE)
-run_scenarios(d, quiet = TRUE)
-cmp <- compare_runs(d)
+cmp <- example_comparison()
 differences(cmp, kind = c("error_new", "field_removed"))
 #>   scenario   step  label          kind severity  path base
 #> 1      api result result field_removed        1 res$b <NA>
@@ -127,20 +123,34 @@ differences(cmp, max_severity = 2)
 #> 11    error     simpleError/error/condition    inputError/error/condition
 #> 12      lab                           alpha                          beta
 #> 13   digits                               2                             3
-#>    rel_change                                                   detail
-#> 1          NA  the two runs of the baseline and the candidate disagree
-#> 2          NA                                                     <NA>
-#> 3          NA                              simpleError/error/condition
-#> 4          NA a new argument without a default: existing calls lack it
-#> 5          NA                                                     <NA>
-#> 6         0.2                                                     <NA>
-#> 7         0.2                                                     <NA>
-#> 8         0.2                                                     <NA>
-#> 9          NA                                                     <NA>
-#> 10         NA                                      convergence is slow
-#> 11         NA                                                bad input
-#> 12         NA                                                     text
-#> 13         NA                                                     <NA>
+#>    rel_change
+#> 1          NA
+#> 2          NA
+#> 3          NA
+#> 4          NA
+#> 5          NA
+#> 6         0.2
+#> 7         0.2
+#> 8         0.2
+#> 9          NA
+#> 10         NA
+#> 11         NA
+#> 12         NA
+#> 13         NA
+#>                                                                                                                                                               detail
+#> 1  the two runs of the baseline disagree in 1 printed line, 1 value; the two runs of the candidate disagree in 1 printed line, 1 value; those parts are not compared
+#> 2                                                                                                                                                               <NA>
+#> 3                                                                                                                                        simpleError/error/condition
+#> 4                                                                                                           a new argument without a default: existing calls lack it
+#> 5                                                                                                                                                               <NA>
+#> 6                                                                                                                                                               <NA>
+#> 7                                                                                                                                                               <NA>
+#> 8                                                                                                                                                               <NA>
+#> 9                                                                                                                                                               <NA>
+#> 10                                                                                                                                               convergence is slow
+#> 11                                                                                                                                                         bad input
+#> 12                                                                                                                                                              text
+#> 13                                                                                                                                                              <NA>
 #>                                                                  news no_news
 #> 1                                                                <NA>    TRUE
 #> 2                                                                <NA>    TRUE
@@ -169,5 +179,4 @@ differences(cmp, max_severity = 2)
 #> 11    FALSE            <NA>
 #> 12    FALSE            <NA>
 #> 13    FALSE            <NA>
-# }
 ```

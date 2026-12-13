@@ -36,7 +36,7 @@ d
 #>   capture:   width 80, 100 dpi, LANGUAGE en
 #>   collect:   default caps; default skipped classes
 #>   deps:      shared, from the current library paths
-#>   work:      /tmp/Rtmpdrmqg4/pkgdossier-example
+#>   work:      /tmp/RtmpWpkgqM/pkgdossier-example
 ```
 
 [`run_dossier()`](https://hdbt.github.io/pkgdossier/reference/run_dossier.md)
@@ -54,6 +54,18 @@ rebuilds and reruns only the candidate.
 ``` r
 
 cmp <- run_dossier(d, html = file.path(tempdir(), "dossier-page"), open = FALSE, quiet = TRUE)
+```
+
+This vignette installs nothing:
+[`example_comparison()`](https://hdbt.github.io/pkgdossier/reference/example_comparison.md)
+is the comparison that call returns, made when this version of
+pkgdossier was built and stored in the package. Its timings and
+provenance are those of the machine it was made on; run the call above
+to make your own.
+
+``` r
+
+cmp <- example_comparison()
 cmp
 #> <pkgdossier comparison> udfixture 1.0.0 -> 1.1.0
 #> 3 scenario(s), 28 step(s) compared, 2 not run; abba runs, 3 timed repeats per timed step
@@ -107,8 +119,10 @@ cmp
 Each difference has one kind, with a severity for sorting: 1 for code
 that breaks (a new error, a removed element), 2 for results that move, 3
 for output, plots and timing, 4 for additions and fixes. `unstable` (0)
-marks a step whose two runs under one version disagree, so it cannot be
-compared.
+marks a step whose two runs under one version disagree: what disagrees
+is left out, and the rest of the step is compared. When one run errors
+and the other does not (or one does not run the step, or does not run it
+to its end), nothing in the step is compared.
 
 [`differences()`](https://hdbt.github.io/pkgdossier/reference/differences.md)
 returns them as a data frame to filter:
@@ -268,10 +282,10 @@ Coverage: the scenarios use 17 of 18 exported functions. Not used:
 
 Scenario problems (error under both versions): api/err_class.
 
-Not compared, because two runs of one version disagree: 1.0.0 api/noisy;
-1.1.0 api/noisy.
+Two runs of one version disagree in these steps, and what disagrees is
+not compared: 1.0.0 api/noisy; 1.1.0 api/noisy.
 
-_(pkgdossier 0.1.0, R version 4.6.2 (2026-10-29), abba runs, 3 timed repeat(s) per timed step.)
+_(pkgdossier 0.2.0, R version 4.5.1 (2025-06-13 ucrt), abba runs, 3 timed repeat(s) per timed step.)
 
 The package ships a GitHub Actions workflow that runs a dossier of the
 CRAN release against each pull request and posts this summary:

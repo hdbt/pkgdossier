@@ -104,8 +104,8 @@ The verdict line counts four things:
   required. Identical changes in several steps count once.
 - **Other differences** (severity 2 to 4): numbers that moved, new
   warnings, changed output, plots and timings, and additions and fixes.
-- **Unstable steps**: the two runs under one version disagreed, so the
-  step could not be compared.
+- **Unstable steps**: the two runs under one version disagreed; what
+  disagreed was left out of the comparison.
 - **Scenario problems**: steps that error under both versions.
 
 “Nothing severe” is the verdict to aim for, but it does not mean nothing
@@ -119,17 +119,22 @@ side, step by step.
 
 ## Clear what cannot be compared
 
-Two kinds of step give no evidence about your change. Deal with them
-first.
+Two kinds of step give little or no evidence about your change. Deal
+with them first.
 
 An **unstable** step disagrees with itself: its two runs under one
-version differ. The seed is set before every step and temporary paths
-and memory addresses are masked, so what is left is usually the clock: a
-step that re-seeds from the time (`set.seed(NULL)`), prints how long
-something took, or shows today’s date. In the example, `noisy()`
-re-seeds from the clock. The scenarios come from the release’s vignettes
-and examples, which you cannot change now; fix the example for the next
-release, and accept the step for this one (see below).
+version differ beyond the tolerance, in a line of output, a number, a
+warning or a plot. What differs is left out of the comparison and the
+rest of the step is compared, so a change in that part goes unseen; when
+one run errors and the other does not (or one does not run the step, or
+does not run it to its end), nothing in the step is compared. The seed
+is set before every step and temporary paths and memory addresses are
+masked, so what is left is usually the clock: a step that re-seeds from
+the time (`set.seed(NULL)`), prints how long something took, or shows
+today’s date. In the example, `noisy()` re-seeds from the clock. The
+scenarios come from the release’s vignettes and examples, which you
+cannot change now; fix the example for the next release, and accept the
+step for this one (see below).
 [`check_differences()`](https://hdbt.github.io/pkgdossier/reference/check_differences.md)
 counts unstable steps with the severe changes, so an unstable step left
 alone fails it.
@@ -299,7 +304,7 @@ cmp
 #> 
 #> 2 difference(s) in udfixture's own DESCRIPTION fields (Version, Packaged, ...), as an example printing sessionInfo() shows them, are not listed.
 #> 
-#> 7 difference(s) accepted by 7 rule(s) in /tmp/RtmpVoy1KD/accepted.csv; not counted above.
+#> 7 difference(s) accepted by 7 rule(s) in /tmp/RtmpRIXe6a/accepted.csv; not counted above.
 #> 
 #> Coverage: the scenarios use 17 of 18 exported functions. Not used: new_helper.
 #> 

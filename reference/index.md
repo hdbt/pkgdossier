@@ -29,6 +29,8 @@ fetched or run until the stages below.
   : Classes skipped when collecting numbers
 - [`example_dossier()`](https://hdbt.github.io/pkgdossier/reference/example_dossier.md)
   : A dossier over a small bundled package
+- [`example_comparison()`](https://hdbt.github.io/pkgdossier/reference/example_comparison.md)
+  : A stored comparison of the bundled package
 
 ## Run it
 

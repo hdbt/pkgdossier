@@ -42,7 +42,9 @@ scenario_file(path)
 
 - time:
 
-  Time each chunk (each example expression) with repeats.
+  Time each chunk (each example expression) with repeats. A chunk that
+  changes in place an object later chunks use is not repeated (see
+  [`run_scenarios()`](https://hdbt.github.io/pkgdossier/reference/run_scenarios.md)).
 
 - values:
 

@@ -12,8 +12,8 @@
 <link rel="manifest" href="../site.webmanifest">
 <script src="../deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 <link href="../deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet">
-<script src="../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../deps/Inter-0.4.10/font.css" rel="stylesheet">
-<link href="../deps/JetBrains_Mono-0.4.10/font.css" rel="stylesheet">
+<script src="../deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="../deps/Inter-0.5.0/font.css" rel="stylesheet">
+<link href="../deps/JetBrains_Mono-0.5.0/font.css" rel="stylesheet">
 <link href="../deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="../deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="../deps/headroom-0.11.0/headroom.min.js"></script><script src="../deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="../deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="../deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="../deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="../deps/search-1.0.0/fuse.min.js"></script><script src="../deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="../pkgdown.js"></script><link href="../extra.css" rel="stylesheet">
@@ -27,7 +27,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">pkgdossier</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -171,7 +171,7 @@ moved, new warnings, changed output, plots and timings, and additions
 and fixes.</li>
 <li>
 <strong>Unstable steps</strong>: the two runs under one version
-disagreed, so the step could not be compared.</li>
+disagreed; what disagreed was left out of the comparison.</li>
 <li>
 <strong>Scenario problems</strong>: steps that error under both
 versions.</li>
@@ -188,19 +188,23 @@ output side by side, step by step.</p>
 <div class="section level2">
 <h2 id="clear-what-cannot-be-compared">Clear what cannot be compared<a class="anchor" aria-label="anchor" href="#clear-what-cannot-be-compared"></a>
 </h2>
-<p>Two kinds of step give no evidence about your change. Deal with them
-first.</p>
+<p>Two kinds of step give little or no evidence about your change. Deal
+with them first.</p>
 <p>An <strong>unstable</strong> step disagrees with itself: its two runs
-under one version differ. The seed is set before every step and
-temporary paths and memory addresses are masked, so what is left is
-usually the clock: a step that re-seeds from the time
-(<code>set.seed(NULL)</code>), prints how long something took, or shows
-today’s date. In the example, <code>noisy()</code> re-seeds from the
-clock. The scenarios come from the release’s vignettes and examples,
-which you cannot change now; fix the example for the next release, and
-accept the step for this one (see below).
-<code><a href="../reference/check_differences.html">check_differences()</a></code> counts unstable steps with the severe
-changes, so an unstable step left alone fails it.</p>
+under one version differ beyond the tolerance, in a line of output, a
+number, a warning or a plot. What differs is left out of the comparison
+and the rest of the step is compared, so a change in that part goes
+unseen; when one run errors and the other does not (or one does not run
+the step, or does not run it to its end), nothing in the step is
+compared. The seed is set before every step and temporary paths and
+memory addresses are masked, so what is left is usually the clock: a
+step that re-seeds from the time (<code>set.seed(NULL)</code>), prints
+how long something took, or shows today’s date. In the example,
+<code>noisy()</code> re-seeds from the clock. The scenarios come from
+the release’s vignettes and examples, which you cannot change now; fix
+the example for the next release, and accept the step for this one (see
+below). <code><a href="../reference/check_differences.html">check_differences()</a></code> counts unstable steps with the
+severe changes, so an unstable step left alone fails it.</p>
 <p>A <strong>scenario problem</strong> is release code that errors under
 both versions: an example that needs a package you have not installed, a
 network connection or a file. It says nothing about your change. Install
@@ -399,7 +403,7 @@ is rebuilt or rerun to apply the rules, only compared again:</p>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; 2 difference(s) in udfixture's own DESCRIPTION fields (Version, Packaged, ...), as an example printing sessionInfo() shows them, are not listed.</span></span>
 <span><span class="co">#&gt; </span></span>
-<span><span class="co">#&gt; 7 difference(s) accepted by 7 rule(s) in /tmp/RtmpVoy1KD/accepted.csv; not counted above.</span></span>
+<span><span class="co">#&gt; 7 difference(s) accepted by 7 rule(s) in /tmp/RtmpRIXe6a/accepted.csv; not counted above.</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Coverage: the scenarios use 17 of 18 exported functions. Not used: new_helper.</span></span>
 <span><span class="co">#&gt; </span></span>

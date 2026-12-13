@@ -12,8 +12,8 @@
 <link rel="manifest" href="site.webmanifest">
 <script src="deps/jquery-3.6.0/jquery-3.6.0.min.js"></script><meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
 <link href="deps/bootstrap-5.3.8/bootstrap.min.css" rel="stylesheet">
-<script src="deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="deps/Inter-0.4.10/font.css" rel="stylesheet">
-<link href="deps/JetBrains_Mono-0.4.10/font.css" rel="stylesheet">
+<script src="deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="deps/Inter-0.5.0/font.css" rel="stylesheet">
+<link href="deps/JetBrains_Mono-0.5.0/font.css" rel="stylesheet">
 <link href="deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="deps/headroom-0.11.0/headroom.min.js"></script><script src="deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="deps/search-1.0.0/fuse.min.js"></script><script src="deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="pkgdown.js"></script><link href="extra.css" rel="stylesheet">
@@ -31,7 +31,7 @@
 
     <a class="navbar-brand me-2" href="index.html">pkgdossier</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.1.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -170,7 +170,7 @@ The report for <code><a href="reference/example_dossier.html">example_dossier()<
 <p>A package’s tests check that each version is consistent with itself, so a change in a default, an estimate or a printed summary passes them as long as the new code agrees with itself. Snapshot tests catch only what a maintainer chose to pin. <code>R CMD check</code> and reverse-dependency checks report whether code runs, not what it now returns.</p>
 <p>Other tools compare other things. packageDiff, pkgdiff and diffify compare functions, arguments, dependencies and NEWS between two versions without running any code; revdepcheck runs <code>R CMD check</code> on reverse dependencies and reports whether each passes; waldo compares two R objects. pkgdossier runs the released version’s user-facing code under both versions and reports, step by step, what changed:</p>
 <ul>
-<li>Both versions are built from source, installed in their own libraries and run in fresh R processes, twice each in the order baseline, candidate, candidate, baseline. A step whose results differ between two runs of the same version is set aside as unstable rather than reported as a change.</li>
+<li>Both versions are built from source, installed in their own libraries and run in fresh R processes, twice each in the order baseline, candidate, candidate, baseline. What differs between two runs of the same version is set aside as unstable rather than reported as a change, and the rest of the step is compared. When one run errors and the other does not (or one does not run the step, or does not run it to its end), nothing in the step is compared.</li>
 <li>Values that change from run to run for reasons unrelated to the package, such as temporary paths and memory addresses, are masked. Numbers are compared with a relative tolerance, and printed output whose only change is digits within it is not labelled.</li>
 <li>Each difference gets one of twenty kinds and a severity. Whether it is intended is left to you: for each one you get the evidence and the NEWS bullets that name a function the step uses.</li>
 <li>Exports and function signatures are compared as well, and the summary lists the exported functions and NEWS bullets that no scenario exercises.</li>
@@ -180,7 +180,7 @@ The report for <code><a href="reference/example_dossier.html">example_dossier()<
 <div class="section level2">
 <h2 id="citation">Citation<a class="anchor" aria-label="anchor" href="#citation"></a>
 </h2>
-<p>Bulut H (2026). <em>pkgdossier: Compare What Users Meet Before and After a Package Upgrade</em>. R package version 0.1.0, <a href="https://github.com/hdbt/pkgdossier" class="external-link uri">https://github.com/hdbt/pkgdossier</a>.</p>
+<p>Bulut H (2026). <em>pkgdossier: Compare What Users Meet Before and After a Package Upgrade</em>. R package version 0.2.0, <a href="https://github.com/hdbt/pkgdossier" class="external-link uri">https://github.com/hdbt/pkgdossier</a>.</p>
 <p><code>citation("pkgdossier")</code> gives the same entry, with a BibTeX version.</p>
 </div>
 

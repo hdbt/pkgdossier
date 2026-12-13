@@ -50,21 +50,21 @@ shows up again if it moves further; set it to `*` to accept any value.
 ## Examples
 
 ``` r
-# \donttest{
-d <- example_dossier()
-prepare_versions(d, quiet = TRUE)
-run_scenarios(d, quiet = TRUE)
-cmp <- compare_runs(d)
+cmp <- example_comparison()
 rules <- file.path(tempdir(), "accepted.csv")
 accept_differences(differences(cmp, kind = "plot_changed"), rules,
                    reason = "points are red now, as NEWS says")
+read.csv(rules)
+#>           kind scenario step path       cand                           reason
+#> 1 plot_changed    intro draw plot 1 image(s) points are red now, as NEWS says
+if (FALSE) { # \dontrun{
+# comparing again marks them; the runs it reads are made by prepare_versions()
+# and run_scenarios(), which install both versions of udfixture into tempdir()
+d <- cmp$dossier
+prepare_versions(d)
+run_scenarios(d)
 cmp <- compare_runs(d, accept = rules)
 differences(cmp, accepted = TRUE)
-#>   scenario step label         kind severity path       base       cand
-#> 1    intro draw  draw plot_changed        3 plot 1 image(s) 1 image(s)
-#>   rel_change                 detail news no_news accepted
-#> 1         NA 0.22% of pixels differ <NA>    TRUE     TRUE
-#>                    accepted_reason
-#> 1 points are red now, as NEWS says
-# }
+} # }
+unlink(rules)
 ```
