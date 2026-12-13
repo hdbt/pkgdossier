@@ -24,7 +24,8 @@
 #' @return The provenance of both versions, invisibly (a list with elements `base`
 #'   and `cand`).
 #' @examples
-#' \donttest{
+#' \dontrun{
+#' # installs both versions of udfixture into tempdir()
 #' d <- example_dossier()
 #' vers <- prepare_versions(d)
 #' vers$cand$version

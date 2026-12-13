@@ -55,8 +55,12 @@ before every step.}
 random numbers one step draws does not move the numbers of later steps: each
 difference stays where it arises. \code{"scenario"} sets it once per scenario, so a
 vignette that calls \code{set.seed()} in one chunk and draws in the next gives the
-numbers its readers saw. Timed repeats always start from the random-number state
-of the step's captured run.}
+numbers its readers saw. With \code{"step"}, timed repeats start from the seed the
+step's captured run started from. With \code{"scenario"}, timed steps are not
+repeated: the seed is only ever set with \code{\link[=set.seed]{set.seed()}}, so nothing could put the
+stream back where the captured run left it, and a repeat would move the numbers
+later steps draw. Their times come from the captured runs alone and are shown
+without a \code{slower} or \code{faster} label.}
 
 \item{language}{Value of the \code{LANGUAGE} environment variable in the child
 processes, so that messages and warnings compare across locales. \code{NULL} leaves
@@ -120,7 +124,8 @@ dossier("MAIHDA",
 )
 
 # the whole pipeline, on the small package bundled for examples
-\donttest{
+\dontrun{
+# installs both versions of udfixture into tempdir() and runs them
 d <- example_dossier()
 prepare_versions(d)
 run_scenarios(d)

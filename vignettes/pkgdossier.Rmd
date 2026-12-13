@@ -37,8 +37,17 @@ versions into the work folder, `run_scenarios()` runs the scenarios four times
 It then writes the HTML report and the JSON. Each stage caches its work, so a second
 call after changing the candidate rebuilds and reruns only the candidate.
 
-```{r}
+```{r, eval = FALSE}
 cmp <- run_dossier(d, html = file.path(tempdir(), "dossier-page"), open = FALSE, quiet = TRUE)
+```
+
+This vignette installs nothing: `example_comparison()` is the comparison that call
+returns, made when this version of pkgdossier was built and stored in the package.
+Its timings and provenance are those of the machine it was made on; run the call
+above to make your own.
+
+```{r}
+cmp <- example_comparison()
 cmp
 ```
 

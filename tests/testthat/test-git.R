@@ -1,4 +1,5 @@
 test_that("git_ref sources are exported, built and checked against a tag", {
+  skip_if_installs()
   skip_if(!nzchar(Sys.which("git")), "git is not available")
   repo <- file.path(tempdir(), "ud-git-repo")
   unlink(repo, recursive = TRUE)
@@ -11,7 +12,7 @@ test_that("git_ref sources are exported, built and checked against a tag", {
   }
   copy_version <- function(v) {
     unlink(list.files(repo, full.names = TRUE), recursive = TRUE)
-    src <- test_path("fixtures", paste0("udfixture-", v))
+    src <- fixture(paste0("udfixture-", v))
     file.copy(list.files(src, full.names = TRUE), repo, recursive = TRUE)
   }
   g("init", "-q")
@@ -25,9 +26,9 @@ test_that("git_ref sources are exported, built and checked against a tag", {
 
   work <- file.path(tempdir(), "ud-git-work")
   unlink(work, recursive = TRUE)
-  d <- dossier("udfixture", base = local_path(test_path("fixtures", "udfixture-base")),
+  d <- dossier("udfixture", base = local_path(fixture("udfixture-base")),
                candidate = git_ref(repo, "HEAD"), base_tag = "v1.0.0",
-               scenarios = scenario_file(test_path("fixtures", "scenarios.R")), work = work)
+               scenarios = scenario_file(fixture("scenarios.R")), work = work)
   vers <- prepare_versions(d, ask = FALSE, quiet = TRUE)
   expect_equal(vers$cand$version, "1.1.0")
   expect_equal(vers$cand$commit, g("rev-parse", "HEAD"))
@@ -39,9 +40,9 @@ test_that("git_ref sources are exported, built and checked against a tag", {
   # a baseline whose R/ is not the tagged release is reported
   work2 <- file.path(tempdir(), "ud-git-work-differs")
   unlink(work2, recursive = TRUE)
-  d2 <- dossier("udfixture", base = local_path(test_path("fixtures", "udfixture-cand")),
+  d2 <- dossier("udfixture", base = local_path(fixture("udfixture-cand")),
                 candidate = git_ref(repo, "HEAD"), base_tag = "v1.0.0",
-                scenarios = scenario_file(test_path("fixtures", "scenarios.R")), work = work2)
+                scenarios = scenario_file(fixture("scenarios.R")), work = work2)
   vers2 <- suppressWarnings(prepare_versions(d2, ask = FALSE, quiet = TRUE))
   expect_equal(vers2$base$tag_check, "R/ differs from v1.0.0 in 1 file(s): fns.R")
   d3 <- d2

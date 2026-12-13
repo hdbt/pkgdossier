@@ -6,8 +6,10 @@
 file_lines <- function(f) lapply(f, readLines, warn = FALSE)
 
 test_that("the bundled example tarballs hold the test fixtures", {
+  # the fixtures' sources are not in the built package (see fixture())
+  skip_if_not(dir.exists(test_path("fixtures", "udfixture-base")), "fixture sources not in the built package")
   for (v in c("base", "cand")) {
-    src <- test_path("fixtures", paste0("udfixture-", v))
+    src <- fixture(paste0("udfixture-", v))
     version <- read.dcf(file.path(src, "DESCRIPTION"), fields = "Version")[1, 1]
     tb <- system.file("extdata", paste0("udfixture_", version, ".tar.gz"), package = "pkgdossier")
     expect_true(nzchar(tb), label = paste("tarball for", v))
@@ -23,8 +25,31 @@ test_that("the bundled example tarballs hold the test fixtures", {
   }
   expect_equal(
     file_lines(system.file("extdata", "udfixture-scenarios.R", package = "pkgdossier")),
-    file_lines(test_path("fixtures", "scenarios.R"))
+    file_lines(fixture("scenarios.R"))
   )
+})
+
+test_that("example_comparison() reads the stored comparison and installs nothing", {
+  cmp <- example_comparison()
+  expect_s3_class(cmp, "pkgdossier_comparison")
+  expect_equal(cmp$meta$pkg, "udfixture")
+  expect_s3_class(cmp$dossier, "pkgdossier_dossier")
+  expect_gt(nrow(differences(cmp)), 0L)
+  # no placeholder is left, and the plots it compares are in the package
+  s <- rapply(unclass(cmp[c("meta", "scenarios", "work")]), function(x) x, classes = "character", how = "unlist")
+  expect_false(any(grepl("<work>|<extdata>", s)))
+  plots <- unlist(lapply(cmp$scenarios, function(sc) lapply(sc$steps, function(st) c(st$plot$files_base, st$plot$files_cand))))
+  expect_gt(length(plots), 0L)
+  expect_true(all(file.exists(plots)))
+  page <- write_dossier_html(cmp, dir = tempfile("ud-example-page-"))
+  expect_length(list.files(file.path(dirname(page), "img")), length(plots))
+  expect_false(dir.exists(file.path(tempdir(), "pkgdossier-example")))
+})
+
+test_that("the stored example comparison was made by this version of pkgdossier", {
+  # rebuild it with Rscript dev/build-example-comparison.R
+  skip_on_cran()
+  expect_equal(example_comparison()$meta$pkgdossier_version, as.character(utils::packageVersion("pkgdossier")))
 })
 
 test_that("example_dossier() describes the bundled package and touches nothing", {

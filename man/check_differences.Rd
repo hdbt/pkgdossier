@@ -35,11 +35,6 @@ filters, so the job fails; returns \code{TRUE} invisibly when there are none.
 The filters are those of \code{\link[=differences]{differences()}}, in the same order.
 }
 \examples{
-\donttest{
-d <- example_dossier()
-prepare_versions(d, quiet = TRUE)
-run_scenarios(d, quiet = TRUE)
-cmp <- compare_runs(d)
+cmp <- example_comparison()
 try(check_differences(cmp, max_severity = 1))
-}
 }

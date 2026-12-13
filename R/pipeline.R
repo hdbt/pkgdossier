@@ -67,7 +67,8 @@
 #' @return The comparison, an object of class `pkgdossier_comparison`; its
 #'   `$dossier` is the dossier it was made from.
 #' @examples
-#' \donttest{
+#' \dontrun{
+#' # installs both versions of udfixture into tempdir() and runs them
 #' cmp <- run_dossier(example_dossier(), html = file.path(tempdir(), "dossier-page"),
 #'                    open = FALSE)
 #' cmp

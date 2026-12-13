@@ -19,17 +19,21 @@
 #' @param reason Why these differences are accepted, kept with the rules.
 #' @return `path`, invisibly.
 #' @examples
-#' \donttest{
-#' d <- example_dossier()
-#' prepare_versions(d, quiet = TRUE)
-#' run_scenarios(d, quiet = TRUE)
-#' cmp <- compare_runs(d)
+#' cmp <- example_comparison()
 #' rules <- file.path(tempdir(), "accepted.csv")
 #' accept_differences(differences(cmp, kind = "plot_changed"), rules,
 #'                    reason = "points are red now, as NEWS says")
+#' read.csv(rules)
+#' \dontrun{
+#' # comparing again marks them; the runs it reads are made by prepare_versions()
+#' # and run_scenarios(), which install both versions of udfixture into tempdir()
+#' d <- cmp$dossier
+#' prepare_versions(d)
+#' run_scenarios(d)
 #' cmp <- compare_runs(d, accept = rules)
 #' differences(cmp, accepted = TRUE)
 #' }
+#' unlink(rules)
 #' @export
 accept_differences <- function(x, path, reason = NA_character_) {
   stopifnot(is.data.frame(x), all(c("kind", "scenario", "step", "path", "cand") %in% names(x)),
@@ -62,13 +66,8 @@ accept_differences <- function(x, path, reason = NA_character_) {
 #' @param no_news `TRUE` considers only differences no NEWS bullet names.
 #' @return `TRUE`, invisibly, when no such difference remains.
 #' @examples
-#' \donttest{
-#' d <- example_dossier()
-#' prepare_versions(d, quiet = TRUE)
-#' run_scenarios(d, quiet = TRUE)
-#' cmp <- compare_runs(d)
+#' cmp <- example_comparison()
 #' try(check_differences(cmp, max_severity = 1))
-#' }
 #' @export
 check_differences <- function(x, kind = NULL, max_severity = if (is.null(kind)) 1L, no_news = NULL) {
   stopifnot(inherits(x, "pkgdossier_comparison"))

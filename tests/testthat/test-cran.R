@@ -9,7 +9,7 @@ test_that("CRAN sources: the current release, a new release, and the archive", {
   contrib <- file.path(root, "src", "contrib")
   dir.create(contrib, recursive = TRUE)
   index <- function() tools::write_PACKAGES(contrib, type = "source")
-  tb <- pkgdossier:::build_tarball(normalizePath(test_path("fixtures", "udfixture-base")),
+  tb <- pkgdossier:::build_tarball(normalizePath(fixture("udfixture-base")),
                                    file.path(root, "build"), "udfixture", "en")
   file.copy(tb, contrib)
   index()
@@ -19,8 +19,8 @@ test_that("CRAN sources: the current release, a new release, and the archive", {
   work <- file.path(tempdir(), "ud-cran-work")
   unlink(work, recursive = TRUE)
   d <- dossier("udfixture", base = cran_release(repos = url),
-               candidate = local_path(test_path("fixtures", "udfixture-cand")),
-               scenarios = scenario_file(test_path("fixtures", "scenarios.R")), work = work)
+               candidate = local_path(fixture("udfixture-cand")),
+               scenarios = scenario_file(fixture("scenarios.R")), work = work)
   v1 <- prepare_versions(d, ask = FALSE, quiet = TRUE)
   expect_equal(v1$base$version, "1.0.0")
   expect_match(v1$base$url, "/src/contrib/udfixture_1.0.0.tar.gz", fixed = TRUE)
@@ -75,15 +75,15 @@ test_that("a binary package tarball is refused", {
   build <- file.path(tempdir(), "ud-binary-build")
   unlink(build, recursive = TRUE)
   dir.create(build)
-  tb <- pkgdossier:::build_tarball(normalizePath(test_path("fixtures", "udfixture-base")),
+  tb <- pkgdossier:::build_tarball(normalizePath(fixture("udfixture-base")),
                                    file.path(build, "src"), "udfixture", "en")
   lib <- file.path(build, "lib")
   dir.create(lib)
   pkgdossier:::rcmd_or_stop("INSTALL", c("--build", paste0("--library=", lib), tb), wd = build)
   bin <- setdiff(list.files(build, pattern = "^udfixture_1\\.0\\.0.*\\.(tar\\.gz|tgz|zip)$", full.names = TRUE), tb)
   skip_if(length(bin) != 1L || !grepl("\\.tar\\.gz$", bin), "no tar.gz binary build on this platform")
-  d <- dossier("udfixture", base = tarball(bin), candidate = local_path(test_path("fixtures", "udfixture-cand")),
-               scenarios = scenario_file(test_path("fixtures", "scenarios.R")),
+  d <- dossier("udfixture", base = tarball(bin), candidate = local_path(fixture("udfixture-cand")),
+               scenarios = scenario_file(fixture("scenarios.R")),
                work = file.path(tempdir(), "ud-binary-work"))
   expect_error(prepare_versions(d, ask = FALSE, quiet = TRUE),
                "The base tarball .* is a binary package .* not a source tarball")

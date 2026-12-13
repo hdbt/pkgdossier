@@ -58,12 +58,7 @@ that could be read), and \code{accepted} and \code{accepted_reason} (see
 The labelled differences of a comparison
 }
 \examples{
-\donttest{
-d <- example_dossier()
-prepare_versions(d, quiet = TRUE)
-run_scenarios(d, quiet = TRUE)
-cmp <- compare_runs(d)
+cmp <- example_comparison()
 differences(cmp, kind = c("error_new", "field_removed"))
 differences(cmp, max_severity = 2)
-}
 }

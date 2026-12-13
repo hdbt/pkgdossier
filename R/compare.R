@@ -119,7 +119,8 @@
 #' only within one call. `run_scenarios(d, force = TRUE)` makes all runs together. A
 #' timed step that was not repeated in some run (it changes in place an object later
 #' steps use or assigns outside its own environment, what it changes could not be
-#' checked, or a repeat failed or changed such an object; see [run_scenarios()]) is
+#' checked, or a repeat failed or changed such an object; see [run_scenarios()]; with
+#' the dossier's `reseed = "scenario"` no timed step is repeated, see [dossier()]) is
 #' timed by its captured runs under both versions, and is not labelled either.
 #'
 #' @param d A [dossier()].
@@ -154,15 +155,18 @@
 #'   Its `$dossier` is `d`, so the stages can be called again from the result:
 #'   `compare_runs(cmp$dossier, tol = 1e-3)`.
 #' @examples
-#' \donttest{
+#' \dontrun{
+#' # installs both versions of udfixture into tempdir() and runs them
 #' d <- example_dossier()
 #' prepare_versions(d, quiet = TRUE)
 #' run_scenarios(d, quiet = TRUE)
 #' cmp <- compare_runs(d)
+#' }
+#' # the comparison those calls make, stored in the package
+#' cmp <- example_comparison()
 #' cmp
 #' summary(cmp)
 #' differences(cmp, kind = "value_moved")
-#' }
 #' @export
 compare_runs <- function(d, tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_timings = 5L, plot_tol = 0,
                          api = TRUE, accept = NULL, keep_metadata = FALSE) {

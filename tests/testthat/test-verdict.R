@@ -110,6 +110,7 @@ test_that("the verdict counts an unstable step as compared, unless nothing in it
 })
 
 test_that("a step whose other differences are its package's own DESCRIPTION fields is unstable", {
+  skip_if_installs()
   meta <- by_id(by_id(meta_noise()$scenarios, "api")$steps, "meta")
   expect_true(meta$own_metadata >= 1L)  # Version at least
   expect_equal(meta$kinds, "unstable")
@@ -146,6 +147,7 @@ test_that("a step not repeated under one version is timed by the captured runs o
 })
 
 test_that("the JSON has null noise for a version whose two runs agree", {
+  skip_if_installs()
   f <- tempfile(fileext = ".json")
   write_dossier_json(meta_noise(), f)
   doc <- jsonlite::fromJSON(f, simplifyVector = FALSE)

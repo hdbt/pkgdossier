@@ -1,13 +1,13 @@
 # Run-level behaviour: which settings force a rerun, how the seed is set, and what a
-# run that hangs reports. Skipped on CRAN to keep the check time down; the main
-# fixture test in test-dossier.R already builds, installs and runs on CRAN.
+# run that hangs reports. Skipped on CRAN, as every test that builds or installs a
+# package is.
 
 runs_dossier <- function(scenario_lines, ...) {
   f <- tempfile(fileext = ".R")
   writeLines(scenario_lines, f)
   dossier("udfixture",
-    base = local_path(test_path("fixtures", "udfixture-base")),
-    candidate = local_path(test_path("fixtures", "udfixture-cand")),
+    base = local_path(fixture("udfixture-base")),
+    candidate = local_path(fixture("udfixture-cand")),
     scenarios = scenario_file(f), order = "ab", reps = 0L,
     work = file.path(tempdir(), "ud-runs"), ...
   )
@@ -91,8 +91,8 @@ test_that("reseed decides whether a scenario's own set.seed() carries over", {
 test_that("help-page examples run as scenarios and their changes are found", {
   skip_on_cran()
   d <- dossier("udfixture",
-    base = local_path(test_path("fixtures", "udfixture-base")),
-    candidate = local_path(test_path("fixtures", "udfixture-cand")),
+    base = local_path(fixture("udfixture-base")),
+    candidate = local_path(fixture("udfixture-cand")),
     scenarios = from_examples(), order = "ab", reps = 0L,
     work = file.path(tempdir(), "ud-runs")
   )

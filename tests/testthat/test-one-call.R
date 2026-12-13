@@ -4,7 +4,7 @@
 copy_fixture <- function(which = "udfixture-cand") {
   root <- tempfile("ud-onecall-")
   dir.create(root)
-  file.copy(test_path("fixtures", which), root, recursive = TRUE)
+  file.copy(fixture(which), root, recursive = TRUE)
   file.path(root, which)
 }
 
@@ -177,6 +177,7 @@ test_that("missing packages are named once each, with one install line", {
 })
 
 test_that("the comparison keeps its dossier, says its verdict and opens the report", {
+  skip_if_installs()
   r <- get_res()
   expect_identical(r$cmp$dossier, r$d)
   out <- capture.output(print(r$cmp))
@@ -221,7 +222,7 @@ test_that("installed_version() is the installed version, fetched from CRAN as so
   }
   mk <- function(lib) {
     dossier("udfixture", base = installed_version(lib = lib, repos = url), candidate = cran_release(repos = url),
-            scenarios = scenario_file(test_path("fixtures", "scenarios.R")), reps = 0L, order = "ab",
+            scenarios = scenario_file(fixture("scenarios.R")), reps = 0L, order = "ab",
             work = tempfile("ud-inst-w-"))
   }
   expect_output(print(mk(fake_lib("Version: 1.0.0"))), "base: +the installed version, from CRAN")

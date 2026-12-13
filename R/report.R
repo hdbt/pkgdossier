@@ -17,14 +17,10 @@
 #' @param notes Optional path to a notes file to copy into the folder as `notes.js`.
 #' @return The path of `dossier.html`, invisibly.
 #' @examples
-#' \donttest{
-#' d <- example_dossier()
-#' prepare_versions(d, quiet = TRUE)
-#' run_scenarios(d, quiet = TRUE)
-#' cmp <- compare_runs(d)
+#' cmp <- example_comparison()
 #' page <- write_dossier_html(cmp, dir = file.path(tempdir(), "dossier-page"))
 #' # open it with utils::browseURL(page)
-#' }
+#' unlink(dirname(page), recursive = TRUE)
 #' @export
 write_dossier_html <- function(x, dir, notes = NULL) {
   stopifnot(inherits(x, "pkgdossier_comparison"))
@@ -95,14 +91,10 @@ write_dossier_html <- function(x, dir, notes = NULL) {
 #' @param path File to write; its folder is created if needed.
 #' @return `path`, invisibly.
 #' @examples
-#' \donttest{
-#' d <- example_dossier()
-#' prepare_versions(d, quiet = TRUE)
-#' run_scenarios(d, quiet = TRUE)
-#' cmp <- compare_runs(d)
+#' cmp <- example_comparison()
 #' json <- write_dossier_json(cmp, file.path(tempdir(), "dossier.json"))
 #' names(jsonlite::fromJSON(json, simplifyVector = FALSE))
-#' }
+#' unlink(json)
 #' @export
 write_dossier_json <- function(x, path) {
   stopifnot(inherits(x, "pkgdossier_comparison"))

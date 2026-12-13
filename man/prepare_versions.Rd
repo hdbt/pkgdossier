@@ -39,7 +39,8 @@ version, so a new release is picked up; if the index cannot be read, an installe
 copy is reused and the function says so.
 }
 \examples{
-\donttest{
+\dontrun{
+# installs both versions of udfixture into tempdir()
 d <- example_dossier()
 vers <- prepare_versions(d)
 vers$cand$version

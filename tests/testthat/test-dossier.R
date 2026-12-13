@@ -5,6 +5,7 @@
 # The fixture dossier comes from get_res() in helper-fixture.R.
 
 test_that("every planted difference is found with the right kind, and nothing else", {
+  skip_if_installs()
   cmp <- get_res()$cmp
   got <- differences(cmp)
   key <- paste(got$scenario, got$step, got$kind, got$path)
@@ -43,6 +44,7 @@ test_that("every planted difference is found with the right kind, and nothing el
 })
 
 test_that("the details of the planted differences are right", {
+  skip_if_installs()
   cmp <- get_res()$cmp
   got <- differences(cmp)
   vm <- got[got$kind == "value_moved" & got$step == "estimate", ]
@@ -72,6 +74,7 @@ test_that("the details of the planted differences are right", {
 })
 
 test_that("NEWS candidates are attached and missing ones flagged", {
+  skip_if_installs()
   cmp <- get_res()$cmp
   got <- differences(cmp)
   news_of <- function(step) got$news[got$step == step & got$scenario != "(namespace)"][1]
@@ -88,6 +91,7 @@ test_that("NEWS candidates are attached and missing ones flagged", {
 })
 
 test_that("changed plots report their share of differing pixels and plot_tol", {
+  skip_if_installs()
   skip_if_not_installed("png")
   r <- get_res()
   draw <- function(cmp) {
@@ -109,6 +113,7 @@ test_that("changed plots report their share of differing pixels and plot_tol", {
 })
 
 test_that("signature changes and coverage are reported", {
+  skip_if_installs()
   cmp <- get_res()$cmp
   got <- differences(cmp)
   ns <- got[got$scenario == "(namespace)", ]
@@ -127,6 +132,7 @@ test_that("signature changes and coverage are reported", {
 })
 
 test_that("summary and print describe the comparison", {
+  skip_if_installs()
   cmp <- get_res()$cmp
   s <- summary(cmp)
   expect_true(all(c("scenario", "step", "status", "kinds", "n") %in% names(s)))
@@ -160,6 +166,7 @@ test_that("summary and print describe the comparison", {
 })
 
 test_that("the runs record provenance and isolation", {
+  skip_if_installs()
   r <- get_res()
   vers <- readRDS(file.path(r$d$work, "versions.rds"))
   expect_equal(vers$base$version, "1.0.0")
@@ -176,6 +183,7 @@ test_that("the runs record provenance and isolation", {
 })
 
 test_that("unchanged versions and scenarios are reused, not rebuilt or rerun", {
+  skip_if_installs()
   r <- get_res()
   msgs <- capture_messages(prepare_versions(r$d, ask = FALSE))
   expect_equal(sum(grepl("unchanged, reusing", msgs)), 2L)
@@ -184,6 +192,7 @@ test_that("unchanged versions and scenarios are reused, not rebuilt or rerun", {
 })
 
 test_that("the Markdown summary lists kinds, the most severe differences and NEWS", {
+  skip_if_installs()
   cmp <- get_res()$cmp
   md <- write_dossier_md(cmp, report_url = "https://example.org/run/1")
   lines <- strsplit(md, "\n", fixed = TRUE)[[1]]
@@ -210,6 +219,7 @@ test_that("the GitHub Actions template ships and uses run_dossier()", {
 })
 
 test_that("the GitHub Actions template updates its own comment, found by the marker", {
+  skip_if_installs()
   txt <- readLines(system.file("github", "pkgdossier.yaml", package = "pkgdossier"))
   code <- txt[!grepl("^\\s*#", txt)]
   # the Actions bot's comment that starts with the summary's first line, not the
@@ -221,6 +231,7 @@ test_that("the GitHub Actions template updates its own comment, found by the mar
 })
 
 test_that("run_dossier() runs every stage and writes the report and JSON", {
+  skip_if_installs()
   r <- get_res()
   page <- file.path(tempdir(), "ud-run-dossier-page")
   json <- file.path(tempdir(), "ud-run-dossier", "dossier.json")
@@ -239,6 +250,7 @@ test_that("run_dossier() runs every stage and writes the report and JSON", {
 })
 
 test_that("the report and the JSON are written", {
+  skip_if_installs()
   r <- get_res()
   page <- file.path(r$d$work, "page")
   html <- write_dossier_html(r$cmp, dir = page)
@@ -264,6 +276,7 @@ test_that("the report and the JSON are written", {
 })
 
 test_that("print and the Markdown summary handle the rarer cases", {
+  skip_if_installs()
   cmp <- get_res()$cmp
   none <- cmp
   none$differences <- cmp$differences[0, ]
@@ -302,6 +315,7 @@ test_that("print and the Markdown summary handle the rarer cases", {
 })
 
 test_that("identical changes in several steps group into one row", {
+  skip_if_installs()
   d <- data.frame(
     scenario = c("s1", "s1", "s2", "s2", "s2"), step = c("a", "b", "c", "c", "d"),
     label = c("a", "b", "c", "c", "d"),
@@ -327,6 +341,7 @@ test_that("identical changes in several steps group into one row", {
 })
 
 test_that("timing labels need enough timings per version", {
+  skip_if_installs()
   r <- get_res()
   few <- compare_runs(r$d, min_timings = 7L)   # the fixture has 6 per version
   expect_equal(nrow(differences(few, kind = c("slower", "faster"))), 0L)

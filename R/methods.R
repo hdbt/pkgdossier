@@ -27,14 +27,9 @@
 #'   that could be read), and `accepted` and `accepted_reason` (see
 #'   [accept_differences()]).
 #' @examples
-#' \donttest{
-#' d <- example_dossier()
-#' prepare_versions(d, quiet = TRUE)
-#' run_scenarios(d, quiet = TRUE)
-#' cmp <- compare_runs(d)
+#' cmp <- example_comparison()
 #' differences(cmp, kind = c("error_new", "field_removed"))
 #' differences(cmp, max_severity = 2)
-#' }
 #' @export
 differences <- function(x, ...) UseMethod("differences")
 
@@ -160,7 +155,12 @@ print.pkgdossier_comparison <- function(x, ...) {
     cat(sprintf("\nTimings: %d timed step(s) have fewer than %d timings per version, too few to label slower or faster; raise reps.\n",
                 m$timing_unlabelled, m$min_timings))
   }
-  if (isTRUE(m$timing_not_repeated > 0L)) {
+  if (isTRUE(m$timing_not_repeated > 0L) && identical(m$base$reseed, "scenario")) {
+    cat(sprintf(paste("\nTimings: %d timed step(s) were not repeated: with reseed = \"scenario\" a repeat would",
+                      "move the random-number stream later steps draw from. Their times come from the captured",
+                      "runs and are not labelled.\n"),
+                m$timing_not_repeated))
+  } else if (isTRUE(m$timing_not_repeated > 0L)) {
     cat(sprintf(paste("\nTimings: %d timed step(s) were not repeated, because they change objects later steps use",
                       "or assign outside their own environment, what they change could not be checked, or a",
                       "repeat failed or changed such an object; their times come from the captured runs and are",

@@ -33,15 +33,19 @@ accepted at its new value shows up again if it moves further; set it to \code{*}
 accept any value.
 }
 \examples{
-\donttest{
-d <- example_dossier()
-prepare_versions(d, quiet = TRUE)
-run_scenarios(d, quiet = TRUE)
-cmp <- compare_runs(d)
+cmp <- example_comparison()
 rules <- file.path(tempdir(), "accepted.csv")
 accept_differences(differences(cmp, kind = "plot_changed"), rules,
                    reason = "points are red now, as NEWS says")
+read.csv(rules)
+\dontrun{
+# comparing again marks them; the runs it reads are made by prepare_versions()
+# and run_scenarios(), which install both versions of udfixture into tempdir()
+d <- cmp$dossier
+prepare_versions(d)
+run_scenarios(d)
 cmp <- compare_runs(d, accept = rules)
 differences(cmp, accepted = TRUE)
 }
+unlink(rules)
 }

@@ -47,6 +47,7 @@ reference:
   - step
   - default_skip_classes
   - example_dossier
+  - example_comparison
 - title: Run it
   desc: >
     Each stage caches its work in the work folder; run_dossier() calls them all.

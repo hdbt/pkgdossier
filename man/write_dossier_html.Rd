@@ -30,12 +30,8 @@ the one file written by hand; its format is documented in the template the first
 call copies into the folder (\code{system.file("report", "notes-template.js", package = "pkgdossier")}). An existing \code{notes.js} in the folder is kept.
 }
 \examples{
-\donttest{
-d <- example_dossier()
-prepare_versions(d, quiet = TRUE)
-run_scenarios(d, quiet = TRUE)
-cmp <- compare_runs(d)
+cmp <- example_comparison()
 page <- write_dossier_html(cmp, dir = file.path(tempdir(), "dossier-page"))
 # open it with utils::browseURL(page)
-}
+unlink(dirname(page), recursive = TRUE)
 }

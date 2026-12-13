@@ -1,8 +1,29 @@
 # The fixture dossier shared by the test files: two versions of a tiny package with
 # planted differences, built and installed from source into a temporary work
-# folder (no network), run once per test session.
+# folder (no network), run once per test session; skipped on CRAN, like every test
+# that builds or installs a package.
 
-fixture <- function(...) test_path("fixtures", ...)
+# A path in tests/testthat/fixtures. The two versions of udfixture are package
+# sources, with their own NAMESPACE and help pages; they are left out of the built
+# package (.Rbuildignore), so that its tarball holds no help pages but its own, and
+# are unpacked here from the identical tarballs in inst/extdata
+# (dev/build-example-tarballs.R builds those; test-example.R checks they match).
+fixture <- function(...) {
+  p <- test_path("fixtures", ...)
+  parts <- c(...)
+  if (file.exists(p) || !length(parts) || !parts[1] %in% c("udfixture-base", "udfixture-cand")) return(p)
+  root <- file.path(tempdir(), "ud-fixtures", parts[1])
+  if (!dir.exists(root)) {
+    version <- c("udfixture-base" = "1.0.0", "udfixture-cand" = "1.1.0")[[parts[1]]]
+    tb <- system.file("extdata", paste0("udfixture_", version, ".tar.gz"), package = "pkgdossier", mustWork = TRUE)
+    exdir <- tempfile("ud-untar-")
+    utils::untar(tb, exdir = exdir)
+    dir.create(dirname(root), recursive = TRUE, showWarnings = FALSE)
+    file.rename(file.path(exdir, "udfixture"), root)
+    unlink(exdir, recursive = TRUE)
+  }
+  do.call(file.path, as.list(c(root, parts[-1])))
+}
 
 run_fixture_dossier <- function() {
   work <- file.path(tempdir(), "ud-fixture-dossier")
@@ -18,8 +39,12 @@ run_fixture_dossier <- function() {
   list(d = d, cmp = compare_runs(d))
 }
 
+# CRAN policy: tests must not install packages, so tests that build or install one skip on CRAN.
+skip_if_installs <- function() testthat::skip_on_cran()
+
 fixture_cache <- new.env(parent = emptyenv())
 get_res <- function() {
+  testthat::skip_on_cran()
   if (is.null(fixture_cache$res)) fixture_cache$res <- run_fixture_dossier()
   fixture_cache$res
 }

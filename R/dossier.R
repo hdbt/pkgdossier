@@ -40,8 +40,12 @@
 #'   random numbers one step draws does not move the numbers of later steps: each
 #'   difference stays where it arises. `"scenario"` sets it once per scenario, so a
 #'   vignette that calls `set.seed()` in one chunk and draws in the next gives the
-#'   numbers its readers saw. Timed repeats always start from the random-number state
-#'   of the step's captured run.
+#'   numbers its readers saw. With `"step"`, timed repeats start from the seed the
+#'   step's captured run started from. With `"scenario"`, timed steps are not
+#'   repeated: the seed is only ever set with [set.seed()], so nothing could put the
+#'   stream back where the captured run left it, and a repeat would move the numbers
+#'   later steps draw. Their times come from the captured runs alone and are shown
+#'   without a `slower` or `faster` label.
 #' @param language Value of the `LANGUAGE` environment variable in the child
 #'   processes, so that messages and warnings compare across locales. `NULL` leaves
 #'   it alone.
@@ -73,7 +77,8 @@
 #' )
 #'
 #' # the whole pipeline, on the small package bundled for examples
-#' \donttest{
+#' \dontrun{
+#' # installs both versions of udfixture into tempdir() and runs them
 #' d <- example_dossier()
 #' prepare_versions(d)
 #' run_scenarios(d)
@@ -212,7 +217,8 @@ check_source <- function(x, what) {
 #' warning class, a slower and a faster step, and an unseeded step. Its scenarios
 #' are the baseline's vignette, its help-page examples and a scenario file. Use it to try the stages and the
 #' report without network access; like [dossier()], it only describes, and nothing
-#' is installed until [prepare_versions()].
+#' is installed until [prepare_versions()]. [example_comparison()] is the comparison
+#' these stages make, stored, to read without installing anything.
 #'
 #' @param work Work folder; defaults to a folder in [tempdir()].
 #' @param ... Further arguments to [dossier()], such as `reps = 0` for a quick run.
@@ -220,7 +226,8 @@ check_source <- function(x, what) {
 #' @examples
 #' d <- example_dossier()
 #' d
-#' \donttest{
+#' \dontrun{
+#' # installs both versions of udfixture into tempdir() and runs them
 #' prepare_versions(d)
 #' run_scenarios(d)
 #' compare_runs(d)
@@ -234,6 +241,52 @@ example_dossier <- function(work = file.path(tempdir(), "pkgdossier-example"), .
     scenarios = list(from_vignettes(), from_examples(), scenario_file(ext("udfixture-scenarios.R"))),
     work = work, ...
   )
+}
+
+#' A stored comparison of the bundled package
+#'
+#' The comparison that `compare_runs(example_dossier())` returns after
+#' [prepare_versions()] and [run_scenarios()], made when this version of pkgdossier
+#' was built and stored in the package with the plots it compares. Reading it installs
+#' and runs nothing, so it is what the help pages' examples and the vignette use to
+#' show [differences()], [summary()], [write_dossier_html()] and the other functions
+#' that read a comparison. Its timings, provenance and dates are those of the machine
+#' it was made on. `$dossier` is [example_dossier()]: running the stages on it makes a
+#' fresh comparison.
+#'
+#' @return An object of class `pkgdossier_comparison`, as [compare_runs()] returns.
+#' @examples
+#' cmp <- example_comparison()
+#' cmp
+#' head(differences(cmp)[, c("step", "kind", "path")])
+#' @export
+example_comparison <- function() {
+  dir <- system.file("extdata", "example-comparison", package = "pkgdossier", mustWork = TRUE)
+  cmp <- readRDS(file.path(dir, "comparison.rds"))
+  # the stored paths start with placeholders for the folders they were made in
+  # (dev/build-example-comparison.R); they become this installation's folders
+  work <- file.path(normalizePath(tempdir(), winslash = "/"), "pkgdossier-example")
+  ext <- normalizePath(system.file("extdata", package = "pkgdossier"), winslash = "/")
+  here <- function(x) {
+    if (is.list(x)) {
+      at <- attributes(x)
+      x <- lapply(x, here)
+      attributes(x) <- at
+      x
+    } else if (is.character(x)) {
+      x <- gsub("<work>", work, x, fixed = TRUE)
+      gsub("<extdata>", ext, x, fixed = TRUE)
+    } else {
+      x
+    }
+  }
+  cmp$meta <- here(cmp$meta)
+  cmp$scenarios <- here(cmp$scenarios)
+  # write_dossier_json() writes plot paths relative to the work folder: here, the
+  # folder that holds the stored plots
+  cmp$work <- normalizePath(dir, winslash = "/")
+  cmp$dossier <- example_dossier()
+  cmp
 }
 
 #' Classes skipped when collecting numbers

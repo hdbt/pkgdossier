@@ -106,7 +106,8 @@ on without them.
 }
 
 \examples{
-\donttest{
+\dontrun{
+# installs both versions of udfixture into tempdir() and runs them
 cmp <- run_dossier(example_dossier(), html = file.path(tempdir(), "dossier-page"),
                    open = FALSE)
 cmp

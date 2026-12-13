@@ -103,14 +103,14 @@ test_that("deps = 'cran' installs current dependencies from the repository, offl
   cand <- file.path(tempdir(), "ud-deps-cand")
   unlink(cand, recursive = TRUE)
   dir.create(cand)
-  file.copy(list.files(test_path("fixtures", "udfixture-cand"), full.names = TRUE), cand, recursive = TRUE)
+  file.copy(list.files(fixture("udfixture-cand"), full.names = TRUE), cand, recursive = TRUE)
   cat("Imports: uddep\n", file = file.path(cand, "DESCRIPTION"), append = TRUE)
   cat("uses_dep <- function() uddep::dep_value()\n", file = file.path(cand, "R", "fns.R"), append = TRUE)
   scen <- tempfile(fileext = ".R")
   writeLines("scenario('dep', step('v', 'run', x <- udfixture:::uses_dep(), values = TRUE))", scen)
 
   mk <- function(deps, work) {
-    dossier("udfixture", base = local_path(test_path("fixtures", "udfixture-base")),
+    dossier("udfixture", base = local_path(fixture("udfixture-base")),
             candidate = local_path(cand), scenarios = scenario_file(scen), deps = deps,
             order = "ab", reps = 0L, work = work)
   }
@@ -150,7 +150,7 @@ test_that("deps = 'cran' installs current dependencies from the repository, offl
   res <- readRDS(file.path(work, "runs", "cand_a", "results.rds"))
   expect_equal(res$scenarios$dep$steps$v$values$value, 43)
   # deps_snapshot(): the same repository read as the snapshot of the baseline's day
-  ds <- dossier("udfixture", base = local_path(test_path("fixtures", "udfixture-base")),
+  ds <- dossier("udfixture", base = local_path(fixture("udfixture-base")),
                 candidate = local_path(cand), scenarios = scenario_file(scen), deps = deps_snapshot(repos = url),
                 order = "ab", reps = 0L, work = file.path(tempdir(), "ud-deps-snapshot"))
   unlink(ds$work, recursive = TRUE)

@@ -10,6 +10,7 @@ test_that("glob_match handles wildcards, literal metacharacters and empty patter
 })
 
 test_that("accepted differences are marked, left out of counts, and checked", {
+  skip_if_installs()
   cmp <- get_res()$cmp
   d <- get_res()$d
   rules <- tempfile(fileext = ".csv")

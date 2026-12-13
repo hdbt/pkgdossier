@@ -66,8 +66,9 @@ the printed form of visible values, warnings and errors with their classes, the
 numbers and element names of the values (for steps with \code{values = TRUE}), plots
 as PNG files at the step's figure size, the elapsed and CPU time of the captured
 run and, for timed steps, \code{reps} more timings. The seed is set as the dossier's
-\code{reseed} says, and timed repeats start from the random-number state of the step's
-captured run.
+\code{reseed} says, only ever with \code{\link[=set.seed]{set.seed()}}; timed repeats start from the seed the
+step's captured run started from, and with \code{reseed = "scenario"} timed steps are not
+repeated (see \code{\link[=dossier]{dossier()}}).
 
 A timed repeat runs in a throwaway child of the scenario's environment, so a step
 that assigns (\code{x <- x + 1}) is repeated without changing what later steps see. A
@@ -151,7 +152,8 @@ repeated. A run is also reused under a new \code{step_timeout} when its own limi
 the same, or lower with no step stopped by it.
 }
 \examples{
-\donttest{
+\dontrun{
+# installs both versions of udfixture into tempdir() and runs them
 d <- example_dossier()
 prepare_versions(d, quiet = TRUE)
 run_scenarios(d)

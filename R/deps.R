@@ -155,9 +155,18 @@ deps_state <- function(ctx) {
   if (file.exists(ctx$state_file)) readRDS(ctx$state_file) else stats::setNames(character(), character())
 }
 
+# The packages that come with R: the base packages and the recommended ones in R's own
+# library. Each folder there is looked up by its DESCRIPTION's Priority field
+# (packageDescription()); installed.packages() would read several files per package.
 r_bundled_packages <- function() {
-  ip <- utils::installed.packages(lib.loc = .Library, priority = c("base", "recommended"), noCache = TRUE)
-  unique(c(rownames(ip), "base", "compiler", "datasets", "grDevices", "graphics", "grid",
+  in_lib <- list.dirs(.Library, full.names = FALSE, recursive = FALSE)
+  priority <- vapply(in_lib, function(p) {
+    pr <- tryCatch(suppressWarnings(utils::packageDescription(p, lib.loc = .Library, fields = "Priority")),
+                   error = function(e) NA_character_)
+    if (is.character(pr) && length(pr) == 1L) pr else NA_character_
+  }, "", USE.NAMES = FALSE)
+  unique(c(in_lib[priority %in% c("base", "recommended")],
+           "base", "compiler", "datasets", "grDevices", "graphics", "grid",
            "methods", "parallel", "splines", "stats", "stats4", "tcltk", "tools", "utils"))
 }
 

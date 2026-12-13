@@ -49,12 +49,8 @@ Missing values are \code{null}. JSON has no infinite numbers: in the rows of a s
 \code{values} they are the strings \code{"Inf"} and \code{"-Inf"}, elsewhere \code{null}.
 }
 \examples{
-\donttest{
-d <- example_dossier()
-prepare_versions(d, quiet = TRUE)
-run_scenarios(d, quiet = TRUE)
-cmp <- compare_runs(d)
+cmp <- example_comparison()
 json <- write_dossier_json(cmp, file.path(tempdir(), "dossier.json"))
 names(jsonlite::fromJSON(json, simplifyVector = FALSE))
-}
+unlink(json)
 }

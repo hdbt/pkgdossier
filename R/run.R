@@ -12,8 +12,9 @@
 #' numbers and element names of the values (for steps with `values = TRUE`), plots
 #' as PNG files at the step's figure size, the elapsed and CPU time of the captured
 #' run and, for timed steps, `reps` more timings. The seed is set as the dossier's
-#' `reseed` says, and timed repeats start from the random-number state of the step's
-#' captured run.
+#' `reseed` says, only ever with [set.seed()]; timed repeats start from the seed the
+#' step's captured run started from, and with `reseed = "scenario"` timed steps are not
+#' repeated (see [dossier()]).
 #'
 #' A timed repeat runs in a throwaway child of the scenario's environment, so a step
 #' that assigns (`x <- x + 1`) is repeated without changing what later steps see. A
@@ -128,7 +129,8 @@
 #'   an interactive session a line every minute.
 #' @return The run plan (a data frame with one row per run), invisibly.
 #' @examples
-#' \donttest{
+#' \dontrun{
+#' # installs both versions of udfixture into tempdir() and runs them
 #' d <- example_dossier()
 #' prepare_versions(d, quiet = TRUE)
 #' run_scenarios(d)
@@ -320,21 +322,30 @@ scenario_packages <- function(scenarios, run = FALSE) {
 # Package -> version for everything one version of the package and the scenarios
 # load, recursively, and evaluate (which the runner captures with), as found in the
 # library paths the runs use (the first library holding a package wins, as for
-# library()).
+# library()). Only the DESCRIPTION files of the packages reached are read
+# (packageDescription()), not those of every installed package.
 dependency_versions <- function(v, scenarios, pkg, libpaths) {
-  ip <- utils::installed.packages(lib.loc = libpaths, fields = character())
-  ip <- ip[!duplicated(ip[, "Package"]), , drop = FALSE]
-  rownames(ip) <- ip[, "Package"]
   f <- file.path(v$unpacked %||% "", "DESCRIPTION")
   dd <- if (file.exists(f)) read_desc(f) else list()
   direct <- rbind(dep_table(dd$Depends), dep_table(dd$Imports), dep_table(dd$LinkingTo),
                   dep_table(dd$Suggests))$name
   used <- scenario_packages(scenarios)
-  direct <- intersect(setdiff(unique(c(direct, used, "evaluate")), c("R", pkg)), rownames(ip))
-  all <- unique(c(direct, unlist(tools::package_dependencies(direct, db = ip,
-    which = c("Depends", "Imports", "LinkingTo"), recursive = TRUE), use.names = FALSE)))
-  all <- sort(intersect(setdiff(all, pkg), rownames(ip)))
-  stats::setNames(unname(ip[all, "Version"]), all)
+  todo <- setdiff(unique(c(direct, used, "evaluate")), c("R", pkg))
+  found <- character()  # package -> version, for the installed packages reached
+  seen <- character()
+  while (length(todo)) {
+    p <- todo[1L]
+    todo <- todo[-1L]
+    seen <- c(seen, p)
+    # a package whose metadata cannot be read counts as not installed
+    desc <- tryCatch(suppressWarnings(utils::packageDescription(p, lib.loc = libpaths,
+                       fields = c("Version", "Depends", "Imports", "LinkingTo"))), error = function(e) NA)
+    if (!is.list(desc) || is.null(desc$Version) || is.na(desc$Version)) next  # not installed
+    found[[p]] <- desc$Version
+    deps <- rbind(dep_table(desc$Depends), dep_table(desc$Imports), dep_table(desc$LinkingTo))$name
+    todo <- c(todo, setdiff(unique(deps), c("R", pkg, seen, todo)))
+  }
+  found[sort(names(found))]
 }
 
 # The installs must be the ones the dossier describes: made under this R, with its

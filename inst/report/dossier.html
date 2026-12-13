@@ -848,7 +848,9 @@ function renderMethod() {
     detList("old") && `these steps gave different results in the two runs of the same version and are not compared: ${detList("old")}.`
   ].filter(Boolean).map((s, i) => i ? capital(s) : s).join(" ");
   const nrep = D.meta.timing_not_repeated;
-  const nrepSaid = !nrep ? "" : nrep > 1
+  const nrepSaid = !nrep ? "" : D.meta.base.reseed === "scenario"
+    ? ` ${nrep > 1 ? `${nrep} timed steps were` : "1 timed step was"} not repeated: with reseed = "scenario" a repeat would move the random stream later steps draw from. ${nrep > 1 ? "Their" : "Its"} times come from the captured runs, and are not labelled.`
+    : nrep > 1
     ? ` ${nrep} timed steps were not repeated, because they change objects later steps use or assign outside their own environment, what they change could not be checked, or a repeat failed or changed such an object: their times come from the captured runs, and are not labelled.`
     : " 1 timed step was not repeated, because it changes objects later steps use or assigns outside its own environment, what it changes could not be checked, or a repeat failed or changed such an object: its times come from the captured runs, and are not labelled.";
   const items = [

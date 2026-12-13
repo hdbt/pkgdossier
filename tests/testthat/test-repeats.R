@@ -61,6 +61,9 @@ test_that("a closure that keeps state is not repeated; a plain assignment is", {
 })
 
 test_that("a step that assigns outside its environment is not repeated, in each form", {
+  # writes to the global environment of the test session (and removes what it
+  # writes); not on CRAN, whose policy is that code must not modify it
+  skip_on_cran()
   # aimed at the global environment, where no change in place shows
   made <- paste0("pkgdossier_test_", c("total", "y", "pos", "posn", "l2e", "rm", "active"))
   assign("pkgdossier_test_rm", 1, envir = globalenv())
@@ -186,8 +189,9 @@ test_that("an environment is found again by identity, under whatever name", {
 })
 
 test_that("environments in S4 slots, in attributes and with a name are watched", {
-  setClass("UdBox", representation(env = "environment"), where = globalenv())
-  on.exit(removeClass("UdBox", where = globalenv()), add = TRUE)
+  where <- new.env()
+  setClass("UdBox", representation(env = "environment"), where = where)
+  on.exit(removeClass("UdBox", where = where), add = TRUE)
   s <- run_steps(list(
     untimed("setup", c("b <- methods::new('UdBox', env = new.env())", "b@env$n <- 0",
                        "tagged <- structure(1, cache = new.env())", "attr(tagged, 'cache')$n <- 0",
@@ -204,6 +208,9 @@ test_that("environments in S4 slots, in attributes and with a name are watched",
 })
 
 test_that("an environment is read as R holds it, whatever names() its class gives", {
+  # writes to the global environment of the test session (and removes what it
+  # writes); not on CRAN, whose policy is that code must not modify it
+  skip_on_cran()
   assign("names.pkgdossier_test_box", function(x) stop("no names"), envir = globalenv())
   on.exit(rm("names.pkgdossier_test_box", envir = globalenv()), add = TRUE)
   s <- run_steps(list(
@@ -237,8 +244,17 @@ test_that("reading the objects does not move the random-number stream", {
     timed("draw", "y <- runif(1)"),
     untimed("read", "y", values = TRUE)
   )
-  expect_equal(run_steps(steps, reseed = "scenario")$read$values$value,
-               run_steps(steps, reps = 0L, reseed = "scenario")$read$values$value)
+  # with reseed = "step" the check runs before the step sets the seed, and the
+  # repeats set it again: the step is repeated and draws what it draws untimed
+  s <- run_steps(steps)
+  expect_true(repeated(s$draw))
+  expect_equal(s$read$values$value, run_steps(steps, reps = 0L)$read$values$value)
+  # with reseed = "scenario" nothing could put the stream back after a check or a
+  # repeat (only set.seed() is used), so the step is neither checked nor repeated
+  s <- run_steps(steps, reseed = "scenario")
+  expect_null(s$draw$reps)
+  expect_match(s$draw$not_repeated, 'reseed = "scenario"', fixed = TRUE)
+  expect_equal(s$read$values$value, run_steps(steps, reps = 0L, reseed = "scenario")$read$values$value)
 })
 
 test_that("what cannot be checked is not repeated", {
@@ -326,6 +342,9 @@ test_that("repeats that fail, or change what the captured run made, are dropped"
 })
 
 test_that("calling methods that only read an object is repeated", {
+  # writes to the global environment of the test session (and removes what it
+  # writes); not on CRAN, whose policy is that code must not modify it
+  skip_on_cran()
   # R compiles a function into its closure on its first calls, and a Reference Class
   # object copies a method into itself on first use: neither changes what a step sees
   had <- ls(globalenv(), all.names = TRUE)

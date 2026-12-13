@@ -84,7 +84,7 @@ test_that("scenario files in the older list format are read", {
 })
 
 test_that("vignette chunks become steps with their options", {
-  sc <- pkgdossier:::vignette_scenario(test_path("fixtures", "udfixture-base", "vignettes", "intro.Rmd"))
+  sc <- pkgdossier:::vignette_scenario(fixture("udfixture-base", "vignettes", "intro.Rmd"))
   expect_equal(sc$id, "intro")
   expect_equal(sc$title, "Getting started with udfixture")
   ids <- vapply(sc$steps, `[[`, "", "id")
@@ -101,7 +101,7 @@ test_that("vignette chunks become steps with their options", {
 })
 
 test_that("help-page examples become one scenario per page, one step per expression", {
-  pkg <- test_path("fixtures", "udfixture-base")
+  pkg <- fixture("udfixture-base")
   sc <- pkgdossier:::example_scenarios(pkg, from_examples())
   expect_length(sc, 1L)
   ex <- sc[[1]]
@@ -216,8 +216,9 @@ test_that("the runner flattens values, keys rows, walks S4 and reports caps", {
   big <- e$flatten_values(list(big = data.frame(v = 1:5)), "res", 6L, a)
   expect_equal(nrow(big$values), 0L)
   expect_match(big$capped, "res\\$big: data frame with 5 rows")
-  setClass("UdThing", representation(a = "numeric", b = "list"), where = globalenv())
-  on.exit(removeClass("UdThing", where = globalenv()))
+  where <- new.env()
+  setClass("UdThing", representation(a = "numeric", b = "list"), where = where)
+  on.exit(removeClass("UdThing", where = where))
   obj <- new("UdThing", a = 1, b = list(c = 2))
   expect_equal(e$flatten_values(obj, "o", 6L, a)$values$path, c("o@a", "o@b$c"))
   expect_equal(e$struct_paths(obj, "o", character()), c("o@a", "o@b", "o@b$c"))
@@ -311,6 +312,7 @@ test_that("print methods describe sources, scenario sources and scenarios", {
 })
 
 test_that("a failing R CMD build stops with its output", {
+  skip_if_installs()
   bad <- file.path(tempfile("badpkg"), "badpkg")
   dir.create(bad, recursive = TRUE)
   writeLines(c("Package: badpkg", "this line is not a field"), file.path(bad, "DESCRIPTION"))

@@ -181,17 +181,21 @@ the baseline's runs are reused): ABBA's balance against drift in machine load ho
 only within one call. \code{run_scenarios(d, force = TRUE)} makes all runs together. A
 timed step that was not repeated in some run (it changes in place an object later
 steps use or assigns outside its own environment, what it changes could not be
-checked, or a repeat failed or changed such an object; see \code{\link[=run_scenarios]{run_scenarios()}}) is
+checked, or a repeat failed or changed such an object; see \code{\link[=run_scenarios]{run_scenarios()}}; with
+the dossier's \code{reseed = "scenario"} no timed step is repeated, see \code{\link[=dossier]{dossier()}}) is
 timed by its captured runs under both versions, and is not labelled either.
 }
 \examples{
-\donttest{
+\dontrun{
+# installs both versions of udfixture into tempdir() and runs them
 d <- example_dossier()
 prepare_versions(d, quiet = TRUE)
 run_scenarios(d, quiet = TRUE)
 cmp <- compare_runs(d)
+}
+# the comparison those calls make, stored in the package
+cmp <- example_comparison()
 cmp
 summary(cmp)
 differences(cmp, kind = "value_moved")
-}
 }

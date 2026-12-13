@@ -22,12 +22,14 @@ added element, a new and a fixed error, a new and a gone warning, a changed
 warning class, a slower and a faster step, and an unseeded step. Its scenarios
 are the baseline's vignette, its help-page examples and a scenario file. Use it to try the stages and the
 report without network access; like \code{\link[=dossier]{dossier()}}, it only describes, and nothing
-is installed until \code{\link[=prepare_versions]{prepare_versions()}}.
+is installed until \code{\link[=prepare_versions]{prepare_versions()}}. \code{\link[=example_comparison]{example_comparison()}} is the comparison
+these stages make, stored, to read without installing anything.
 }
 \examples{
 d <- example_dossier()
 d
-\donttest{
+\dontrun{
+# installs both versions of udfixture into tempdir() and runs them
 prepare_versions(d)
 run_scenarios(d)
 compare_runs(d)

@@ -1,5 +1,23 @@
 # pkgdossier 0.2.0
 
+* The runner sets the random-number state only with `set.seed()` and no longer
+  assigns `.Random.seed`. With `reseed = "step"` (the default) nothing changes: timed
+  repeats start from the seed their step's captured run started from. With
+  `reseed = "scenario"` timed steps are no longer repeated, since nothing could put
+  the stream back where the captured run left it; their times come from the captured
+  runs and are shown without a `slower` or `faster` label, and `not_repeated` says
+  why.
+
+* New `example_comparison()` returns a stored comparison of the bundled example
+  package, so that the help pages' examples and the vignette show results without
+  installing anything. The examples that install packages (`prepare_versions()`,
+  `run_scenarios()`, `run_dossier()`) are no longer run by `R CMD check`, and the
+  tests that build or install packages are skipped on CRAN.
+
+* The packages that come with R and the versions of the dependencies a run uses are
+  read from the packages' own DESCRIPTION files instead of `installed.packages()`,
+  which reads every installed package and is slow with large libraries.
+
 * The GitHub Actions workflow template no longer overwrites comments that other
   workflows post as `github-actions[bot]`, such as coverage reports. It used to
   edit the bot's last comment on the pull request, whichever workflow had posted

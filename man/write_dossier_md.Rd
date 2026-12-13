@@ -34,11 +34,6 @@ is a GitHub Actions workflow that runs a dossier on each pull request and posts
 this summary as a comment.
 }
 \examples{
-\donttest{
-d <- example_dossier()
-prepare_versions(d, quiet = TRUE)
-run_scenarios(d, quiet = TRUE)
-cmp <- compare_runs(d)
+cmp <- example_comparison()
 cat(write_dossier_md(cmp))
-}
 }

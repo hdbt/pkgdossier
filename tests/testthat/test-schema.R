@@ -1,4 +1,5 @@
 test_that("the JSON matches the shipped schema", {
+  skip_if_installs()
   r <- get_res()
   f <- tempfile(fileext = ".json")
   write_dossier_json(r$cmp, f)
@@ -13,6 +14,7 @@ test_that("the JSON matches the shipped schema", {
 })
 
 test_that("the schema check finds what is wrong", {
+  skip_if_installs()
   f <- tempfile(fileext = ".json")
   write_dossier_json(get_res()$cmp, f)
   doc <- jsonlite::fromJSON(f, simplifyVector = FALSE)

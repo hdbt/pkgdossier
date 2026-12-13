@@ -65,7 +65,9 @@ run_version <- function(a) {
 # One scenario in its own environment. Vignette scenarios run from a copy of the
 # baseline's vignettes folder, so code that reads files next to the vignette finds
 # them. The seed is set at the start of the scenario and, with reseed = "step", again
-# before every step.
+# before every step. The random-number state is only ever set with set.seed(), never
+# by assigning .Random.seed: with reseed = "scenario" timed steps are therefore not
+# repeated, as nothing could put the stream back where the captured run left it.
 run_scenario <- function(sc, a, plotdir) {
   # what one scenario sets must not reach the next
   state <- session_state()
@@ -133,21 +135,32 @@ run_scenario <- function(sc, a, plotdir) {
       next
     }
     timed <- isTRUE(st$time) && a$reps > 0L
+    # with reseed = "scenario" later steps draw from the stream the captured run left,
+    # which repeats (and reading the objects, which can force a lazy argument) would
+    # move; only set.seed() is used, so the stream cannot be put back after them
+    can_repeat <- timed && per_step
     cat(sprintf("[%s] %s: starting\n", a$label, key))
     flush(stdout())
     # what later steps reach and code can change in place, as the step finds it (after
     # the starting line, so that the step's time limit covers it)
-    before <- if (timed) checked_state(env, a)
+    before <- if (can_repeat) checked_state(env, a)
     if (per_step) set.seed(a$seed)
-    rng <- get_rng()
+    kind <- RNGkind()
     r <- capture_step(st, env, plotdir, paste0(sc$id, "__", st$id), a)
     rec <- c(rec, r)
-    if (timed && is.null(r$error) && !length(r$shown_errors)) {
-      after <- get_rng()
+    if (timed && !can_repeat && is.null(r$error) && !length(r$shown_errors)) {
+      rec$not_repeated <- paste0("not repeated: with reseed = \"scenario\" a repeat would move the ",
+                                 "random-number stream later steps draw from")
+    }
+    if (can_repeat && is.null(r$error) && !length(r$shown_errors)) {
       shared <- checked_state(env, a)
       why <- repeat_risk(st$code, before, shared, a)
       if (is.null(why)) {
-        tr <- time_reps(st, env, a$reps, rng, state = shared, a = a, mark = function(i) {
+        # each repeat starts from the state the captured run started from: the seed, set
+        # again under the generator the step started with (the step may change it)
+        reseed <- function() suppressWarnings(set.seed(a$seed, kind = kind[1L], normal.kind = kind[2L],
+                                                       sample.kind = kind[3L]))
+        tr <- time_reps(st, env, a$reps, reseed, state = shared, a = a, mark = function(i) {
           # each repeat is an execution of its own for step_timeout
           cat(sprintf("[%s] %s: repeat %d\n", a$label, key, i))
           flush(stdout())
@@ -155,7 +168,8 @@ run_scenario <- function(sc, a, plotdir) {
         if (is.null(tr$stopped)) rec$reps <- tr$times else why <- tr$stopped
       }
       if (!is.null(why)) rec$not_repeated <- mask_volatile(why, a)
-      set_rng(after)  # later steps continue the stream the captured run left
+      # the next step sets the seed again; a repeat, started from the same seed, ends
+      # where the captured run ended
     }
     steps_out[[st$id]] <- rec
     cat(sprintf("[%s] %s: finished\n", a$label, key))
@@ -193,22 +207,6 @@ restore_state <- function(s) {
   invisible()
 }
 
-get_rng <- function() {
-  if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) {
-    get(".Random.seed", envir = globalenv(), inherits = FALSE)
-  } else {
-    NULL
-  }
-}
-
-set_rng <- function(state) {
-  if (is.null(state)) {
-    if (exists(".Random.seed", envir = globalenv(), inherits = FALSE)) rm(".Random.seed", envir = globalenv())
-  } else {
-    assign(".Random.seed", state, envir = globalenv())
-  }
-}
-
 # The functions in the package's namespace, exported or not: what NEWS bullets about
 # a step's code can name.
 namespace_functions <- function(pkg) {
@@ -240,10 +238,16 @@ dep_versions <- function(desc) {
   fields <- c("Depends", "Imports", "LinkingTo", "Suggests")
   txt <- paste(unlist(desc[fields]), collapse = ",")
   pk <- trimws(sub("\\(.*$", "", strsplit(txt, ",")[[1]]))
-  pk <- setdiff(unique(pk[nzchar(pk)]), c("R", rownames(utils::installed.packages(priority = "base", noCache = TRUE))))
-  vapply(pk, function(p) {
-    tryCatch(as.character(utils::packageVersion(p)), error = function(e) NA_character_)
-  }, character(1))
+  pk <- setdiff(unique(pk[nzchar(pk)]), "R")
+  # each package's own DESCRIPTION, not installed.packages(), which reads every package's
+  # files; base packages are left out, and a package not installed is NA
+  desc <- lapply(pk, function(p) {
+    tryCatch(suppressWarnings(utils::packageDescription(p, fields = c("Version", "Priority"))), error = function(e) NA)
+  })
+  base <- vapply(desc, function(x) is.list(x) && identical(x$Priority, "base"), NA)
+  v <- vapply(desc[!base], function(x) if (is.list(x) && !is.na(x$Version)) x$Version else NA_character_,
+              character(1))
+  stats::setNames(v, pk[!base])
 }
 
 # Run one step as a console user meets it: each top-level expression in turn, visible
@@ -440,7 +444,8 @@ assigned_names <- function(code) {
 
 # Timed repeats. Each repeat runs in a throwaway child of the scenario environment, so
 # a step like `x <- x + 1` does not change what later steps see, and starts from the
-# random-number state the captured run started from. Output is discarded and visible
+# random-number state the captured run started from, set by `reseed` (a function that
+# calls set.seed(); NULL leaves the state alone). Output is discarded and visible
 # values are not printed: the repeats time the computation. Sinks and graphics devices
 # a repeat opens and leaves open, also by failing, are closed after it. A repeat that
 # fails, or that changes what later steps see (an object changed in place, a binding
@@ -450,7 +455,7 @@ assigned_names <- function(code) {
 # more. What that repeat changed is put back first, as far as R allows (see
 # undo_repeat()). `state` is checked_state() after the captured run. Returns the
 # timings, or NULL and why the repeats stopped.
-time_reps <- function(st, env, n, rng, mark = function(i) NULL, state = NULL, a = list()) {
+time_reps <- function(st, env, n, reseed, mark = function(i) NULL, state = NULL, a = list()) {
   if (is.null(state)) state <- checked_state(env, a)
   if (inherits(state, "error")) {
     return(list(times = NULL, stopped = sprintf("not repeated: what it changes could not be checked (%s)",
@@ -468,7 +473,7 @@ time_reps <- function(st, env, n, rng, mark = function(i) NULL, state = NULL, a 
   for (i in seq_len(n)) {
     mark(i)
     tenv <- new.env(parent = env)
-    set_rng(rng)
+    if (!is.null(reseed)) reseed()
     # a step can close the device the repeats draw on
     if (!dev %in% grDevices::dev.list()) {
       grDevices::pdf(NULL)
@@ -509,8 +514,6 @@ time_reps <- function(st, env, n, rng, mark = function(i) NULL, state = NULL, a 
 # What changed since `state` (shared_state()) and `sess` (session_now()) were taken, as
 # changes_since() and session_changed() report it, or the error that gave.
 checked_changes <- function(state, env, sess) {
-  seed <- get_rng()
-  on.exit(set_rng(seed), add = TRUE)
   tryCatch(unique(c(changes_since(state, env), session_changed(sess))), error = function(e) e)
 }
 
@@ -765,12 +768,11 @@ own_assignments <- function(code) {
 }
 
 # shared_state(), or the error it gave, with the settings in `a` (the runner's
-# arguments). Reading the objects can run code (a lazy argument, see read_env()); the
-# random-number state is put back, so that it cannot move the stream later steps draw
-# from.
+# arguments). Reading the objects can run code (a lazy argument, see read_env()) that
+# draws random numbers. It is called only with reseed = "step", before the step sets
+# the seed and before repeats that set it again, so such a draw does not reach the
+# numbers a step's code draws.
 checked_state <- function(env, a = list()) {
-  seed <- get_rng()
-  on.exit(set_rng(seed), add = TRUE)
   tryCatch(shared_state(env, a$skip_classes %||% character(), max_bytes = a$state_max_bytes %||% 64e6,
                         max_objects = a$state_max_objects %||% 1e5),
            error = function(e) e)

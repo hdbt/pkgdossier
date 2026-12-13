@@ -19,13 +19,8 @@
 #' @return The Markdown text (a single string) when `path` is `NULL`, otherwise
 #'   `path`, invisibly.
 #' @examples
-#' \donttest{
-#' d <- example_dossier()
-#' prepare_versions(d, quiet = TRUE)
-#' run_scenarios(d, quiet = TRUE)
-#' cmp <- compare_runs(d)
+#' cmp <- example_comparison()
 #' cat(write_dossier_md(cmp))
-#' }
 #' @export
 write_dossier_md <- function(x, path = NULL, report_url = NULL, max_rows = 20L) {
   stopifnot(inherits(x, "pkgdossier_comparison"))
