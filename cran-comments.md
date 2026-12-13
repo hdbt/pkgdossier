@@ -52,6 +52,13 @@ This is a resubmission. In response to the review of 0.1.0:
 
 ## Test environments
 
+* win-builder: R-release (4.6.2 ucrt) and R-devel (2026-12-12 r91071 ucrt),
+  1 NOTE each (New submission)
+* GitHub Actions (R CMD check --as-cran, Status: OK on all):
+  - Ubuntu 26.04: R-devel (2026-12-12 r91071), R-release (4.6.2),
+    R-oldrel-1 (4.5.3) and R 4.1.3
+  - macOS (aarch64): R-release (4.6.2)
+  - Windows: R-release (4.6.2 ucrt)
 * local Windows 11, R 4.5.1
 
 ## Comments
