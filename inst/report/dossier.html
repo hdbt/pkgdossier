@@ -417,7 +417,8 @@ const noiseWords = z => {
   return [].concat(z.outcome === false ? [outcomeWhy(z)[0]] : [],
     n(z.n_console ?? lineCount(z.console), "console line", "console lines"),
     n(z.n_printed ?? lineCount(z.printed), "printed line", "printed lines"),
-    n(arr(z.values).length, "value", "values"), n(arr(z.elements).length, "element name", "element names"),
+    n(arr(z.values).length, "value", "values"), n(arr(z.shapes).length, "object's class, size or names", "objects' class, size or names"),
+    n(arr(z.elements).length, "element name", "element names"),
     n(z.n_warnings ?? arr(z.warnings).length, "warning", "warnings"), n(arr(z.classes).length, "condition class", "condition classes"),
     z.plot ? ["its drawing"] : [], z.plot_count ? ["how many images it draws"] : [], z.error ? ["its error message"] : []);
 };
@@ -429,7 +430,7 @@ function noiseNote(st) {
   const whys = sides.filter(([, z]) => z.outcome === false).map(([v, z]) => [v, outcomeWhy(z)[1]]);
   const why = new Set(whys.map(([, w]) => w)).size > 1 ? whys.map(([v, w]) => `in ${esc(v)} ${w}`).join(", and ") :
     whys.length ? whys[0][1] : "";
-  const paths = [...new Set([].concat(...sides.map(([, z]) => arr(z.values).concat(arr(z.elements)))))];
+  const paths = [...new Set([].concat(...sides.map(([, z]) => arr(z.values).concat(arr(z.shapes), arr(z.elements)))))];
   const said = sides.map(([v, z]) => `the two runs of ${esc(v)} disagree in ${noiseWords(z).join(", ")}`).join("; ");
   return `${said ? capital(said) : "The two runs of one version disagree"} (unseeded randomness, a clock, a temporary path). ` +
     (why ? `${capital(why)}, so the step is not compared.` : "Those parts are not compared; the rest of the step is.") +
@@ -605,8 +606,15 @@ function numbersBlock(v) {
   const tc = arr(v.text_changed);
   if (tc.length) {
     let t = `<table><thead><tr><th>Text field</th><th>${esc(BL)}</th><th>${esc(CL)}</th></tr></thead><tbody>`;
-    for (const [p, a, b] of tc) t += `<tr><td>${esc(p)}</td><td class="o" style="text-align:left;white-space:normal">${esc(a)}</td><td class="n" style="text-align:left;white-space:normal">${esc(b)}</td></tr>`;
+    for (const [p, a, b] of tc) t += `<tr><td>${esc(p)}</td><td class="o" style="text-align:left;white-space:normal">${esc(a ?? "NA")}</td><td class="n" style="text-align:left;white-space:normal">${esc(b ?? "NA")}</td></tr>`;
     box.append(h("div", {class: "sub"}, "Text fields that changed"));
+    box.append(h("div", {class: "nums"}, t + `</tbody></table>`));
+  }
+  const sh = arr(v.shape_changed);
+  if (sh.length) {
+    let t = `<table><thead><tr><th>Object</th><th>What</th><th>${esc(BL)}</th><th>${esc(CL)}</th></tr></thead><tbody>`;
+    for (const [p, a, b, what] of sh) t += `<tr><td>${esc(p)}</td><td style="text-align:left">${esc(what)}</td><td class="o" style="text-align:left;white-space:normal">${esc(a)}</td><td class="n" style="text-align:left;white-space:normal">${esc(b)}</td></tr>`;
+    box.append(h("div", {class: "sub"}, "Objects whose class, size or names changed"));
     box.append(h("div", {class: "nums"}, t + `</tbody></table>`));
   }
   const o = arr(v.only_base), n = arr(v.only_cand);
@@ -679,8 +687,8 @@ function stepBlock(sc, st) {
     body.append(h("div", {class: "sub"}, "Elements of the value (what code reading x$… relies on)"));
     body.append(h("div", {class: "cols"}, `<div><div class="h-old">Only in ${esc(BL)}</div><ul>${li(st.struct.only_base)}</ul></div><div><div class="h-new">Only in ${esc(CL)}</div><ul>${li(st.struct.only_cand)}</ul></div>`));
   }
-  const cap = arr(st.capped?.base);
-  if (cap.length) body.append(h("p", {class: "note"}, `Not walked because of the size caps: ${cap.map(esc).join("; ")}.`));
+  const cap = [...new Set([...arr(st.capped?.base), ...arr(st.capped?.cand)])];
+  if (cap.length) body.append(h("p", {class: "note"}, `Elements not compared because of the size caps: ${cap.map(esc).join("; ")}.`));
   if (hasPlot(st)) body.append(h("p", {class: "note"}, `This step draws a plot: <a href="#${esc(sc.id)}-${esc(st.id)}-plot">see it below</a>.`));
   d.append(body);
   return d;

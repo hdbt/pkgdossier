@@ -113,6 +113,10 @@ are there either way. To be stricter, use `max_severity = 2`, so that moved numb
 and new warnings fail it too, or drop `no_news = TRUE`, so that a NEWS bullet alone
 does not pass a change. To report without failing, remove the step.
 
+A package without a NEWS file has no bullets that could name anything, so every severe
+change that is not accepted fails the check, and the message says that there is no NEWS
+file.
+
 ## Adjusting the run
 
 The dossier step is a few lines of R in the workflow; change them as you would at

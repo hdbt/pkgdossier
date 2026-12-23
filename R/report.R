@@ -61,7 +61,7 @@ write_dossier_html <- function(x, dir, notes = NULL) {
 #' the package: `system.file("schema", "dossier.schema.json", package = "pkgdossier")`.
 #' Its top level:
 #'
-#' * `schema` (`"pkgdossier"`) and `schema_version` (`"0.2.0"`);
+#' * `schema` (`"pkgdossier"`) and `schema_version` (`"0.3.0"`);
 #' * `meta`: package, version labels, the provenance of both versions (as recorded
 #'   by [prepare_versions()]), the run plan, the environment of the first run of
 #'   each version (R version, dependency versions, machine, seed, repeats), machine
@@ -74,7 +74,8 @@ write_dossier_html <- function(x, dir, notes = NULL) {
 #'   and `steps`. Each step holds `status`, `kinds`, the code, both versions' errors
 #'   (`error`, `error_class`), `warnings`, console `transcript`, line diffs
 #'   (`transcript_diff`, `printed_diff`: rows of `[op, base, cand]` with op `=`, `~`,
-#'   `-` or `+`), `values` (numbers compared, changed, tiny, only on one side),
+#'   `-` or `+`), `values` (numbers and short strings compared, changed, tiny,
+#'   only on one side, and the objects whose class, size or names changed),
 #'   `struct` (element paths only in one version), `time` (median, min, max and
 #'   number of timings per version), `plot` (whether the images differ, and the
 #'   image files relative to the work folder), `news` (candidate NEWS bullets),
@@ -135,8 +136,8 @@ dossier_data <- function(x, plot_path) {
       }
       for (side in names(st$noise)) {
         if (is.null(st$noise[[side]])) next
-        for (f in c("console", "console_unpaired", "printed", "printed_unpaired", "values", "elements", "warnings",
-                    "classes")) {
+        for (f in c("console", "console_unpaired", "printed", "printed_unpaired", "values", "shapes", "elements",
+                    "warnings", "classes")) {
           st$noise[[side]][[f]] <- arr(st$noise[[side]][[f]])
         }
         # the images whose drawing differs between the runs (1 for the first), as
@@ -173,7 +174,7 @@ dossier_data <- function(x, plot_path) {
       f
     })
   }
-  list(schema = "pkgdossier", schema_version = "0.2.0", meta = meta,
+  list(schema = "pkgdossier", schema_version = "0.3.0", meta = meta,
        differences = x$differences, differences_grouped = group_differences(x$differences),
        scenarios = scen)
 }

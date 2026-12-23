@@ -8,9 +8,9 @@
 #' |---|---|---|
 #' | `unstable` | the two runs of one version disagree beyond `tol` (see "Determinism"); what disagrees is not compared | 0 |
 #' | `error_new` | the step errors only under the candidate | 1 |
-#' | `field_removed` | an element path (`x$a$b`, `x@slot`, a data-frame column) only in the baseline | 1 |
+#' | `field_removed` | an element path (`x$a$b`, `x@slot` for an S4 slot or S7 property, a data-frame column) only in the baseline | 1 |
 #' | `condition_class_changed` | an error or warning with the same message but a different class | 2 |
-#' | `value_moved` | a number whose relative change exceeds `tol` and that moved by more than 1e-10, a number that became or stopped being `NA`, an infinite number that became finite or changed sign, or a short string that changed | 2 |
+#' | `value_moved` | a number whose relative change exceeds `tol` and that moved by more than 1e-10, a number that became or stopped being `NA`, an infinite number that became finite or changed sign, a short string, date or time that changed, or an object whose class, size or names changed (see "Values") | 2 |
 #' | `warning_new` | a warning message only the candidate gives | 2 |
 #' | `output_changed` | the console transcript or the printed value differs (one row per stream), unless every changed line differs only in printed numbers within `tol` or no more than 1e-10 apart | 3 |
 #' | `plot_changed` | the PNG files differ (checksum) or their number differs; with the png package, the share of differing pixels is reported, and images whose share is at most `plot_tol` are not labelled | 3 |
@@ -51,11 +51,22 @@
 #' not listed: such differences come from optimisers and floating point, not from a
 #' change in method.
 #'
+#' **Values.** In steps that collect values (see [step()]), numbers are compared as
+#' numbers, and strings of up to 120 characters, factors, dates and times as text. Each
+#' object is compared by its class, its size (the length of a vector or list, the rows
+#' of a table, the dimensions of a matrix) and its names too, and `detail` says which
+#' changed: a result that got shorter is one `value_moved`, `length 5` to `length 3`,
+#' not one for each element it lost. Elements and rows are matched by name where they
+#' have names, so their order is not compared. Not told apart are whole numbers stored
+#' as integers or as doubles, and strings of more than 120 characters. Time differences
+#' are compared by class and size only, since most say how long something took, and the
+#' time or date of the run itself (`Sys.time()`, `Sys.Date()`) is no difference.
+#'
 #' **Determinism.** With `order = "abba"` each version ran twice, and its two runs of
 #' a step are first compared with each other, by the same rules. What differs between
 #' them comes from the step (unseeded randomness, a clock), not from the version, and is
 #' left out of the comparison of the versions: the numbers and short strings, the
-#' element names, the warnings (also when only their numbers differ, as a convergence
+#' objects whose class, size or names differ, the element names, the warnings (also when only their numbers differ, as a convergence
 #' warning that names its gradient), the condition classes, the images whose drawing
 #' differs (when both versions draw as many images), the number of images, and the
 #' lines of the console output and of the printed value that differ. The step gets an
@@ -97,10 +108,12 @@
 #' when it is a method for the class of the step's last visible value (so
 #' `print.myclass()` for a printed `myclass` object), or when it produced an object
 #' the step uses: `fit <- fit_model(d)` in one step makes `summary(fit)` in a later
-#' step use `fit_model()` too, following assignments through the scenario. A bullet
+#' step use `fit_model()` too, following assignments through the scenario. An object
+#' assigned anew no longer counts as made by what made its old value. A bullet
 #' "names" a function as
 #' `fn()`, `pkg::fn()`, `` `fn` ``, or, for names with a dot or an underscore, the
-#' bare name. A difference whose step has no such bullet gets `no_news = TRUE`. A
+#' bare name. A difference whose step has no such bullet gets `no_news = TRUE`, or
+#' `NA` when the candidate has no NEWS file that could be read. A
 #' large release can have dozens of bullets for a step, so each difference keeps at
 #' most three, those naming an element of its path first (`converged` for
 #' `fit$diagnostics$converged`), then those using a word that fits its kind
@@ -419,6 +432,11 @@ compare_step <- function(x, x2, y, y2, opts) {
   }
   if (!is.null(x$values) && !is.null(y$values)) {
     rec$values <- moved_values(list(x$values, x2$values), list(y$values, y2$values), quiet("values"), opts$tol)
+    # (runs made before shapes were recorded have none)
+    if (!is.null(x$shapes) && !is.null(y$shapes)) {
+      rec$values$shape_changed <- shape_diff(x$shapes, y$shapes, quiet("shapes"),
+                                             c(setdiff(x$struct, y$struct), setdiff(y$struct, x$struct)))
+    }
   }
   if (!is.null(x$struct) && !is.null(y$struct)) {
     rec$struct <- list(only_base = setdiff(setdiff(x$struct, y$struct), quiet("elements")),
@@ -569,7 +587,10 @@ compare_step <- function(x, x2, y, y2, opts) {
   if (!is.null(v)) {
     for (r in v$changed) add("value_moved", path = r[[1]], base = fmt_num(r[[2]]), cand = fmt_num(r[[3]]),
                              rel = rel_change(r[[2]], r[[3]]))
-    for (r in v$text_changed) add("value_moved", path = r[[1]], base = r[[2]], cand = r[[3]], detail = "text")
+    # (a string that became or stopped being NA is shown as a number is)
+    for (r in v$text_changed) add("value_moved", path = r[[1]], base = r[[2]] %|NA% "NA", cand = r[[3]] %|NA% "NA",
+                                  detail = "text")
+    for (r in v$shape_changed) add("value_moved", path = r[[1]], base = r[[2]], cand = r[[3]], detail = r[[4]])
   }
   if (!is.null(rec$struct)) {
     for (p in rec$struct$only_base) add("field_removed", path = p)
@@ -634,7 +655,8 @@ self_opts <- function(opts, side) {
 # value in changed rows of the line diff of the two runs, other than rows that differ
 # only in numbers within tol (`console`, `printed`), those of them that come and go
 # (`*_unpaired`: no line of their form in the other run is left to pair them with),
-# value paths (with both runs' values in `value_runs`, always a list), element paths,
+# value paths (with both runs' values in `value_runs`, always a list), the paths of the
+# objects whose class, size or names differ (`shapes`), element paths,
 # warning messages, messages whose condition class differs, the images whose drawing
 # differs (`plot_images`, by number, when both runs draw as many: the checksum differs
 # and, with the png package, more than plot_tol of the pixels; `plot` is TRUE when
@@ -650,12 +672,13 @@ run_noise <- function(r1, r2, opts) {
   if (is.null(r2)) return(NULL)
   out <- list(outcome = TRUE, outcome_why = NA_character_, console = character(), console_unpaired = character(),
               n_console = 0L, printed = character(), printed_unpaired = character(), n_printed = 0L,
-              values = character(), value_runs = list(), elements = character(), warnings = character(),
+              values = character(), value_runs = list(), shapes = character(), elements = character(),
+              warnings = character(),
               n_warnings = 0L, classes = character(), plot = FALSE, plot_images = integer(), plot_count = FALSE,
               error = FALSE)
   # runs that agree in every part compared differ in nothing, as most steps' runs do
-  parts <- c("not_run", "printed", "transcript", "values", "struct", "warnings", "warning_classes", "error",
-             "error_class", "shown_errors", "shown_error_classes", "plot_md5", "files")
+  parts <- c("not_run", "printed", "transcript", "values", "shapes", "struct", "warnings", "warning_classes",
+             "error", "error_class", "shown_errors", "shown_error_classes", "plot_md5", "files")
   if (identical(r1[parts], r2[parts])) return(out)
   if (!identical(isTRUE(r1$not_run), isTRUE(r2$not_run))) {
     out$outcome <- FALSE
@@ -682,8 +705,9 @@ run_noise <- function(r1, r2, opts) {
     out[[paste0("n_", stream)]] <- lines$n
     at[[stream]] <- lines$at
   }
-  out$values <- unique(c(of("value_moved"), paths(s$values$only_base), paths(s$values$only_cand)))
   out$value_runs <- c(s$values$changed, s$values$text_changed) %||% list()
+  out$values <- unique(c(paths(out$value_runs), paths(s$values$only_base), paths(s$values$only_cand)))
+  out$shapes <- paths(s$values$shape_changed)
   out$elements <- of(c("field_removed", "field_added"))
   new <- of("warning_new", "cand")
   gone <- of("warning_gone", "base")
@@ -707,8 +731,8 @@ run_noise <- function(r1, r2, opts) {
 
 is_noisy <- function(z) {
   !is.null(z) && (!z$outcome || length(z$console) > 0L || length(z$printed) > 0L || length(z$values) > 0L ||
-                    length(z$elements) > 0L || length(z$warnings) > 0L || length(z$classes) > 0L ||
-                    z$plot || z$plot_count || z$error)
+                    length(z$shapes) > 0L || length(z$elements) > 0L || length(z$warnings) > 0L ||
+                    length(z$classes) > 0L || z$plot || z$plot_count || z$error)
 }
 
 # The parts that differ, in words: "2 console lines, 1 value", counted as run_noise()
@@ -721,6 +745,7 @@ noise_words <- function(z) {
     count(z$n_console, "console line", "console lines"),
     count(z$n_printed, "printed line", "printed lines"),
     count(length(z$values), "value", "values"),
+    count(length(z$shapes), "object's class, size or names", "objects' class, size or names"),
     count(length(z$elements), "element name", "element names"),
     count(z$n_warnings, "warning", "warnings"),
     count(length(z$classes), "condition class", "condition classes"),
@@ -1100,7 +1125,8 @@ first_change <- function(rows, side) {
 
 # Numbers that moved (relative change above tol, an NA appearing or going away, or an
 # infinite value becoming finite or changing sign), tiny differences below tol
-# (counted), changed short strings, paths one side lacks.
+# (counted), changed short strings, paths one side lacks (what a longer or shorter
+# vector or table has more of; shape_diff() labels these).
 value_diff <- function(va, vb, tol) {
   # paths must be unique for the merge; the runner numbers repeated ones
   va$path <- number_duplicate_paths(va$path)
@@ -1121,7 +1147,17 @@ value_diff <- function(va, vb, tol) {
     (is.infinite(m$value.a) | is.infinite(m$value.b)) & m$value.a != m$value.b
   changed <- num & ((!is.na(rel) & rel > tol & diff > 1e-10) | na_flip | inf_flip)
   tiny <- num & !changed & !is.na(rel) & rel > 1e-8 & diff > 1e-12
-  txt_changed <- both & (!is.na(m$text.a) | !is.na(m$text.b)) & !mapply(identical, m$text.a, m$text.b)
+  # a number in one version and a string in the other: the same when the string says
+  # that number (the changed class is labelled by itself), else both as text
+  mixed_a <- both & is.na(m$text.a) & !is.na(m$value.a) & !is.na(m$text.b)
+  mixed_b <- both & is.na(m$text.b) & !is.na(m$value.b) & !is.na(m$text.a)
+  as_number <- suppressWarnings(as.numeric(ifelse(mixed_a, m$text.b, ifelse(mixed_b, m$text.a, NA))))
+  number <- ifelse(mixed_a, m$value.a, m$value.b)
+  says_it <- (mixed_a | mixed_b) & !is.na(as_number) &
+    (as_number == number | (is.finite(number) & abs(as_number - number) <= tol * pmax(abs(number), 1e-12)))
+  m$text.a[mixed_a] <- vapply(m$value.a[mixed_a], fmt_num, "")
+  m$text.b[mixed_b] <- vapply(m$value.b[mixed_b], fmt_num, "")
+  txt_changed <- both & !says_it & (!is.na(m$text.a) | !is.na(m$text.b)) & !mapply(identical, m$text.a, m$text.b)
   ord <- order(match(m$path, unique(c(va$path, vb$path))))
   pick <- function(idx, cols) {
     idx <- ord[idx[ord]]
@@ -1135,6 +1171,52 @@ value_diff <- function(va, vb, tol) {
     only_base = pick(in_a & !in_b, c("path", "value.a", "text.a")),
     only_cand = pick(!in_a & in_b, c("path", "value.b", "text.b"))
   )
+}
+
+# The objects both versions have (`a` and `b`, the runner's shapes) whose class, size or
+# names differ, as rows of path, baseline, candidate and which of the three differs
+# ("class", "size" or "names"). Those whose shape differs between the two runs of a
+# version (`noisy`) are left out. A size is compared with one of the same sort (rows
+# with rows, a length with a length) unless the class is the same, and names only where
+# the size is: more or fewer elements already say so. Names are compared as a set, since
+# rows and elements are matched by name. A list whose element names struct_paths() found
+# added or removed (`elements`) is labelled field_added or field_removed, not again here.
+shape_diff <- function(a, b, noisy = character(), elements = character()) {
+  rows <- list()
+  j <- match(a$path, b$path)
+  sort_of <- function(size) sub("rows$", "row", gsub("[0-9]+", "#", size))
+  # a plain vector of nothing but NA is no other class than the vector it stands for:
+  # what its values became says it
+  all_na <- function(class) class == "logical (NA)"
+  is_plain <- function(class) {
+    class %in% c("logical (NA)", "logical", "numeric", "character", "factor", "ordered/factor", "Date", "POSIXct/POSIXt")
+  }
+  for (i in which(!is.na(j) & !a$path %in% noisy)) {
+    k <- j[i]
+    add <- function(base, cand, what) rows[[length(rows) + 1L]] <<- list(a$path[i], base, cand, what)
+    same_class <- a$class[i] == b$class[k] || (all_na(a$class[i]) && is_plain(b$class[k])) ||
+      (all_na(b$class[k]) && is_plain(a$class[i]))
+    if (!same_class) add(sub(" (NA)", "", a$class[i], fixed = TRUE), sub(" (NA)", "", b$class[k], fixed = TRUE), "class")
+    gone <- setdiff(a$keys[[i]], b$keys[[k]])
+    new <- setdiff(b$keys[[k]], a$keys[[i]])
+    parent <- if (a$path[i] == "(value)") "" else paste0(a$path[i], a$sep[i])
+    if (length(c(gone, new)) && !is.na(a$sep[i]) && all(paste0(parent, c(gone, new)) %in% elements)) next
+    sizes <- c(a$size[i], b$size[k])
+    if (!anyNA(sizes) && sizes[1] != sizes[2]) {
+      if (same_class || sort_of(sizes[1]) == sort_of(sizes[2])) add(sizes[1], sizes[2], "size")
+    } else if (same_class && length(c(gone, new))) {
+      add(names_text(gone, a$keys[[i]]), names_text(new, b$keys[[k]]), "names")
+    }
+  }
+  rows
+}
+
+# The first few of the names only one version has.
+names_text <- function(x, all, max = 5L) {
+  if (is.null(all)) return("no names")
+  if (!length(x)) return("no such names")
+  paste0(paste(utils::head(x, max), collapse = ", "),
+         if (length(x) > max) sprintf(" and %d more", length(x) - max) else "")
 }
 
 # The numbers and short strings of a step compared between the versions. Paths that
@@ -1214,11 +1296,20 @@ number_duplicate_paths <- function(paths) {
   ifelse(k > 1L, paste0(paths, "#", k), paths)
 }
 
+# What the runner puts for a string of more than 120 characters (inst/runner/runner.R
+# has the same text).
+long_string <- function() "<more than 120 characters>"
+
 # Differences that are the package's own DESCRIPTION fields: the path's last element
 # is a field of one version's installed DESCRIPTION, and the two sides are that
 # field's values in the two versions (or the field is in only one of them).
 own_metadata <- function(rows, desc_base, desc_cand) {
   norm <- function(x) if (is.null(x) || is.na(x)) NA_character_ else gsub("\\s+", " ", trimws(x))
+  # (a field of more than 120 characters is collected as long_string(); its white space
+  # may be laid out otherwise here)
+  is_field <- function(shown, field) {
+    identical(norm(shown), norm(field)) || (identical(shown, long_string()) && nchar(norm(field)) > 100L)
+  }
   fields <- union(names(desc_base), names(desc_cand))
   vapply(seq_len(nrow(rows)), function(i) {
     path <- rows$path[i]
@@ -1226,8 +1317,7 @@ own_metadata <- function(rows, desc_base, desc_cand) {
     f <- sub("^.*[$@]", "", path)
     if (!f %in% fields) return(FALSE)
     switch(rows$kind[i],
-      value_moved = identical(norm(rows$base[i]), norm(desc_base[[f]])) &&
-        identical(norm(rows$cand[i]), norm(desc_cand[[f]])),
+      value_moved = is_field(rows$base[i], desc_base[[f]]) && is_field(rows$cand[i], desc_cand[[f]]),
       field_removed = f %in% names(desc_base) && !f %in% names(desc_cand),
       field_added = f %in% names(desc_cand) && !f %in% names(desc_base),
       FALSE)

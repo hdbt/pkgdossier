@@ -123,12 +123,12 @@ news_after <- function(versions, base_version) {
   keep
 }
 
-# The package's functions a step uses: every name in its code that is a function in
+# The package's functions a step uses: every name its code reads that is a function in
 # either version's namespace, plus the methods of either version for the class of
 # the step's last visible value (print.ud_report() for a value of class ud_report).
 step_functions <- function(code, classes, ns_functions) {
   exprs <- tryCatch(parse(text = code, keep.source = FALSE), error = function(e) expression())
-  used <- intersect(unique(unlist(lapply(exprs, all.names))), ns_functions)
+  used <- intersect(unique(unlist(lapply(exprs, read_names))), ns_functions)
   if (length(classes)) {
     suffix <- paste0(".", classes)
     used <- c(used, ns_functions[vapply(ns_functions, function(f) any(endsWith(f, suffix)), logical(1))])
@@ -138,26 +138,61 @@ step_functions <- function(code, classes, ns_functions) {
 
 # step_functions() plus the functions that produced the objects the step uses.
 # `creators` maps object names assigned earlier in the scenario to the package
-# functions behind them; this step's top-level assignments are added to it, each
-# inheriting the creators of the objects its right-hand side uses.
+# functions behind them; this step's assignments are added to it, each inheriting the
+# creators of the objects its right-hand side uses. An object assigned anew forgets
+# what made its old value, so a step that reuses a name is not credited with the NEWS
+# of the functions behind the object it replaces.
 trace_step <- function(code, classes, ns_functions, creators) {
   exprs <- tryCatch(parse(text = code, keep.source = FALSE), error = function(e) expression())
   inherited_from <- function(nms) unlist(creators[intersect(nms, names(creators))], use.names = FALSE)
-  used <- unique(unlist(lapply(exprs, all.names)))
-  functions <- unique(c(step_functions(code, classes, ns_functions), inherited_from(used)))
+  functions <- step_functions(code, classes, ns_functions)
   for (e in exprs) {
-    e <- unparen(e)  # (fit <- glmer(...)) assigns and prints
-    if (is.call(e) && as.character(e[[1]])[1] %in% c("<-", "=", "<<-") && is.name(e[[2]])) {
-      rhs <- all.names(e[[3]])
-      creators[[as.character(e[[2]])]] <- unique(c(intersect(rhs, ns_functions), inherited_from(rhs)))
+    functions <- c(functions, inherited_from(read_names(e)))
+    for (a in assignments_in(e)) {
+      rhs <- read_names(a$value)
+      made_by <- c(intersect(rhs, ns_functions), inherited_from(rhs))
+      # an assignment in a branch or a loop may not run: the old value may still be there
+      if (!a$certain) made_by <- c(creators[[a$name]], made_by)
+      creators[[a$name]] <- unique(as.character(made_by))
     }
   }
-  list(functions = functions, creators = creators)
+  list(functions = unique(functions), creators = creators)
 }
 
-unparen <- function(e) {
-  while (is.call(e) && identical(e[[1]], as.name("(")) && length(e) == 2L) e <- e[[2]]
-  e
+# Whether a call assigns to a whole name: `x <- f()`, not `x$a <- f()`.
+assigns_name <- function(e) {
+  is.call(e) && length(e) == 3L && as.character(e[[1]])[1] %in% c("<-", "=", "<<-") && is.name(e[[2]])
+}
+
+# all.names() without the names an expression only assigns to. `x <- f()` does not read
+# what `x` held; `x$a <- 1` and `names(x) <- n` do.
+read_names <- function(e) {
+  if (!is.call(e)) return(all.names(e))
+  parts <- as.list(e)
+  if (assigns_name(e)) parts <- parts[-2L]
+  out <- character()
+  for (i in seq_along(parts)) {
+    if (!identical(parts[[i]], quote(expr = ))) out <- c(out, read_names(parts[[i]]))  # x[, 1]
+  }
+  out
+}
+
+# The assignments to whole names in an expression, inner ones first (they run first):
+# also those in a call, as in `(fit <- glmer(...))` and `suppressWarnings(x <- f())`.
+# `certain` is FALSE for one in a branch or a loop. A function's body is left out: it
+# assigns elsewhere.
+assignments_in <- function(e, certain = TRUE) {
+  if (!is.call(e)) return(list())
+  fn <- as.character(e[[1]])[1]
+  if (fn == "function") return(list())
+  parts <- as.list(e)[-1L]
+  inside <- certain && !fn %in% c("if", "for", "while", "repeat", "switch", "&&", "||")
+  out <- list()
+  for (i in seq_along(parts)) {
+    if (!identical(parts[[i]], quote(expr = ))) out <- c(out, assignments_in(parts[[i]], inside))
+  }
+  if (assigns_name(e)) out <- c(out, list(list(name = as.character(e[[2]]), value = e[[3]], certain = certain)))
+  out
 }
 
 # Does a bullet name the function? `fn(`, `pkg::fn(`, a backticked `fn`, or, for

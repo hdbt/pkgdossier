@@ -73,10 +73,12 @@ it alone.}
 \item{caps}{Size caps for collecting numbers, any of \code{max_depth} (nesting depth
 for visible values, default 6), \code{assign_depth} (for assigned objects, 3),
 \code{max_rows} (data-frame rows, 200), \code{max_length} (vector length, 200) and
-\code{max_cells} (matrix cells, 400). What a cap skips is reported.}
+\code{max_cells} (matrix cells, 400). What a cap skips is reported, and its class and
+size are compared all the same.}
 
 \item{skip_classes}{Classes whose objects are not walked when collecting numbers
-and element names (heavy model fits, plots, environments). See
+and element names (heavy model fits, plots, environments); only their class, and
+the number of rows of a table, are compared. See
 \code{\link[=default_skip_classes]{default_skip_classes()}}.}
 
 \item{deps}{Where the dependencies come from: \code{\link[=deps_shared]{deps_shared()}} (the current library

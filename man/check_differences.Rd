@@ -21,7 +21,9 @@ the most severe: new errors, removed elements and exports). Defaults to 1, or,
 when \code{kind} is given, to no limit: the kinds named are checked whatever their
 severity.}
 
-\item{no_news}{\code{TRUE} considers only differences no NEWS bullet names.}
+\item{no_news}{\code{TRUE} considers only differences no NEWS bullet names. When the
+candidate has no NEWS file that could be read, that is every difference, and the
+error says so.}
 }
 \value{
 \code{TRUE}, invisibly, when no such difference remains.

@@ -121,7 +121,8 @@ occurs. `?compare_runs` defines every kind.
 
 A difference flagged `[no NEWS]`, `no_news = TRUE` in `differences()`, is in a step
 that no bullet of the candidate's NEWS names. These are the changes users may meet
-without being told:
+without being told (without a NEWS file, `no_news` is `NA` and `no_news = TRUE` keeps
+every difference):
 
 ```{r}
 silent <- differences(cmp, no_news = TRUE, max_severity = 2)

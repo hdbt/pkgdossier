@@ -21,7 +21,7 @@ Its top level:
 }
 \details{
 \itemize{
-\item \code{schema} (\code{"pkgdossier"}) and \code{schema_version} (\code{"0.2.0"});
+\item \code{schema} (\code{"pkgdossier"}) and \code{schema_version} (\code{"0.3.0"});
 \item \code{meta}: package, version labels, the provenance of both versions (as recorded
 by \code{\link[=prepare_versions]{prepare_versions()}}), the run plan, the environment of the first run of
 each version (R version, dependency versions, machine, seed, repeats), machine
@@ -34,7 +34,8 @@ file read, a note, and the bullets after the baseline's version);
 and \code{steps}. Each step holds \code{status}, \code{kinds}, the code, both versions' errors
 (\code{error}, \code{error_class}), \code{warnings}, console \code{transcript}, line diffs
 (\code{transcript_diff}, \code{printed_diff}: rows of \verb{[op, base, cand]} with op \code{=}, \code{~},
-\code{-} or \code{+}), \code{values} (numbers compared, changed, tiny, only on one side),
+\code{-} or \code{+}), \code{values} (numbers and short strings compared, changed, tiny,
+only on one side, and the objects whose class, size or names changed),
 \code{struct} (element paths only in one version), \code{time} (median, min, max and
 number of timings per version), \code{plot} (whether the images differ, and the
 image files relative to the work folder), \code{news} (candidate NEWS bullets),

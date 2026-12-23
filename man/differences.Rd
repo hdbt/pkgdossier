@@ -31,7 +31,8 @@ or these scenarios.}
 the most severe; \code{unstable} steps have severity 0).}
 
 \item{no_news}{\code{TRUE} keeps only differences in steps that no NEWS bullet names
-(see "NEWS candidates" in \code{\link[=compare_runs]{compare_runs()}}); \code{FALSE} keeps only those with a
+(see "NEWS candidates" in \code{\link[=compare_runs]{compare_runs()}}), which is all of them when the
+candidate has no NEWS file that could be read; \code{FALSE} keeps only those with a
 candidate bullet.}
 
 \item{accepted}{\code{TRUE} keeps only accepted differences, \code{FALSE} only the others

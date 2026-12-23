@@ -63,7 +63,9 @@ accept_differences <- function(x, path, reason = NA_character_) {
 #'   the most severe: new errors, removed elements and exports). Defaults to 1, or,
 #'   when `kind` is given, to no limit: the kinds named are checked whatever their
 #'   severity.
-#' @param no_news `TRUE` considers only differences no NEWS bullet names.
+#' @param no_news `TRUE` considers only differences no NEWS bullet names. When the
+#'   candidate has no NEWS file that could be read, that is every difference, and the
+#'   error says so.
 #' @return `TRUE`, invisibly, when no such difference remains.
 #' @examples
 #' cmp <- example_comparison()
@@ -78,7 +80,8 @@ check_differences <- function(x, kind = NULL, max_severity = if (is.null(kind)) 
                    ifelse(is.na(shown$path), "", shown$path))
   what <- c(if (!is.null(kind)) paste("of kind", paste(kind, collapse = ", ")),
             if (!is.null(max_severity)) sprintf("of severity %d or more severe", max_severity),
-            if (isTRUE(no_news)) "that no NEWS bullet names")
+            if (isTRUE(no_news)) paste0("that no NEWS bullet names",
+                                        if (is.null(x$meta$news$bullets)) sprintf(" (%s)", x$meta$news$note)))
   stop(sprintf("%d difference(s)%s are not accepted:\n%s%s\n%s",
                nrow(d), if (length(what)) paste0(" ", paste(what, collapse = " and ")) else "",
                paste(lines, collapse = "\n"),

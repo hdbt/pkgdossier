@@ -54,9 +54,11 @@
 #' @param caps Size caps for collecting numbers, any of `max_depth` (nesting depth
 #'   for visible values, default 6), `assign_depth` (for assigned objects, 3),
 #'   `max_rows` (data-frame rows, 200), `max_length` (vector length, 200) and
-#'   `max_cells` (matrix cells, 400). What a cap skips is reported.
+#'   `max_cells` (matrix cells, 400). What a cap skips is reported, and its class and
+#'   size are compared all the same.
 #' @param skip_classes Classes whose objects are not walked when collecting numbers
-#'   and element names (heavy model fits, plots, environments). See
+#'   and element names (heavy model fits, plots, environments); only their class, and
+#'   the number of rows of a table, are compared. See
 #'   [default_skip_classes()].
 #' @param deps Where the dependencies come from: [deps_shared()] (the current library
 #'   paths, the default), [deps_cran()] (current CRAN versions, in the work folder) or

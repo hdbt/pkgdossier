@@ -63,9 +63,11 @@ own.
 }
 
 Every step captures console output, warnings, errors and plots whatever its kind.
-With \code{values = TRUE} the step also collects every number and short string inside
-its visible value, and inside any object it assigns at top level, keyed by path,
-plus the element names a user's code might read (\code{x$foo$bar}).
+With \code{values = TRUE} the step also collects every number, short string, date and
+time inside its visible value, and inside any object it assigns at top level, keyed
+by path, plus the class, size and names of each object and the element names a
+user's code might read (\code{x$foo$bar}). "Values" in \code{\link[=compare_runs]{compare_runs()}} says how they are
+compared.
 }
 \examples{
 scenario("basics", title = "Linear model", source = "README",

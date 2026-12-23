@@ -82,6 +82,25 @@ test_that("functions are traced through the objects they produce", {
   expect_equal(s4$creators$y, character())
 })
 
+test_that("a name assigned anew forgets what made its old value", {
+  ns <- c("moved", "comb")
+  tr <- function(code) pkgdossier:::trace_step(code, character(), ns, list(x = "moved"))
+  expect_equal(tr("x <- comb()")$functions, "comb")   # not moved(), whose NEWS says nothing about it
+  expect_equal(tr("x <- comb()")$creators$x, "comb")
+  expect_equal(tr("suppressWarnings(x <- comb())")$functions, "comb")
+  expect_equal(tr("suppressWarnings(x <- comb())")$creators$x, "comb")
+  expect_equal(tr("(x <- comb())")$creators$x, "comb")
+  expect_equal(tr("x <- comb()\nx[, 1]")$functions, "comb")
+  expect_equal(tr("moved <- comb()")$functions, "comb")  # a variable with a function's name
+  # these read or keep the old value
+  expect_equal(tr("x <- x + 1")$functions, "moved")
+  expect_equal(tr("x <- x + 1")$creators$x, "moved")
+  expect_setequal(tr("x$a <- comb()")$functions, c("comb", "moved"))
+  expect_setequal(tr("names(x) <- comb()")$functions, c("comb", "moved"))
+  expect_setequal(tr("if (a) x <- comb()")$creators$x, c("moved", "comb"))
+  expect_equal(tr("f <- function() x <- comb()")$creators$x, "moved")
+})
+
 test_that("api_diff labels every kind of signature change", {
   sig <- function(args, defaults) list(type = "function", args = args, defaults = defaults)
   base <- list(gone = sig("x", NA), f = sig(c("a", "b", "c"), c(NA, "1", "TRUE")),

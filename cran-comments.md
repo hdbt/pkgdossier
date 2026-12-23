@@ -63,11 +63,6 @@ This is a resubmission. In response to the review of 0.1.0:
 
 ## Comments
 
-* There are no published references describing the methods of this package yet,
-  so the Description field cites none.
-* Every exported function and method that has its own help page documents its
-  return value with `\value`. The print and format methods are registered S3
-  methods without help pages of their own.
 * The package writes only to the work folder the user names, which defaults to a
   folder in `tempdir()`. Downloads happen only in `prepare_versions()`, which states
   what it fetches and asks first in interactive sessions.

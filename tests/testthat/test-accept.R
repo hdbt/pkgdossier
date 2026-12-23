@@ -50,3 +50,14 @@ test_that("accepted differences are marked, left out of counts, and checked", {
   expect_error(check_differences(cmp), "of severity 1 or more severe are not accepted")
   expect_error(compare_runs(d, accept = data.frame(kind = "x")), "lack the column")
 })
+
+test_that("without a NEWS file, no_news = TRUE checks every difference", {
+  cmp <- example_comparison()
+  severe <- nrow(differences(cmp, max_severity = 1))
+  cmp$differences$no_news <- NA
+  cmp$meta$news <- list(file = NA_character_, note = "the candidate has no NEWS file", bullets = NULL)
+  expect_equal(nrow(differences(cmp, no_news = TRUE)), nrow(cmp$differences))
+  expect_equal(nrow(differences(cmp, no_news = FALSE)), 0L)
+  expect_error(check_differences(cmp, max_severity = 1, no_news = TRUE),
+               sprintf("^%d difference\\(s\\) .*the candidate has no NEWS file", severe))
+})

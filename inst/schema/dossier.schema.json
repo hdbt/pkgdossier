@@ -641,6 +641,10 @@
           "description": "Paths of the numbers and short strings that differ.",
           "$ref": "#/$defs/strings"
         },
+        "shapes": {
+          "description": "Paths of the objects whose class, size or names differ.",
+          "$ref": "#/$defs/strings"
+        },
         "value_runs": {
           "description": "Those that both runs have, as [path, first run, second run]; an infinite number is null here.",
           "type": "array"
@@ -821,7 +825,11 @@
               "type": "array"
             },
             "text_changed": {
-              "description": "The short strings that changed, as [path, baseline text, candidate text].",
+              "description": "The short strings (also dates, times and factors, as text) that changed, as [path, baseline text, candidate text]; null for a missing one.",
+              "type": "array"
+            },
+            "shape_changed": {
+              "description": "The objects whose class, size or names changed, as [path, baseline, candidate, \"class\", \"size\" or \"names\"]. Absent for runs made before pkgdossier recorded them.",
               "type": "array"
             },
             "only_base": {

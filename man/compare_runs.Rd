@@ -68,9 +68,9 @@ intended: that judgement is left to the reader.
    Kind \tab Rule \tab Severity \cr
    \code{unstable} \tab the two runs of one version disagree beyond \code{tol} (see "Determinism"); what disagrees is not compared \tab 0 \cr
    \code{error_new} \tab the step errors only under the candidate \tab 1 \cr
-   \code{field_removed} \tab an element path (\code{x$a$b}, \code{x@slot}, a data-frame column) only in the baseline \tab 1 \cr
+   \code{field_removed} \tab an element path (\code{x$a$b}, \code{x@slot} for an S4 slot or S7 property, a data-frame column) only in the baseline \tab 1 \cr
    \code{condition_class_changed} \tab an error or warning with the same message but a different class \tab 2 \cr
-   \code{value_moved} \tab a number whose relative change exceeds \code{tol} and that moved by more than 1e-10, a number that became or stopped being \code{NA}, an infinite number that became finite or changed sign, or a short string that changed \tab 2 \cr
+   \code{value_moved} \tab a number whose relative change exceeds \code{tol} and that moved by more than 1e-10, a number that became or stopped being \code{NA}, an infinite number that became finite or changed sign, a short string, date or time that changed, or an object whose class, size or names changed (see "Values") \tab 2 \cr
    \code{warning_new} \tab a warning message only the candidate gives \tab 2 \cr
    \code{output_changed} \tab the console transcript or the printed value differs (one row per stream), unless every changed line differs only in printed numbers within \code{tol} or no more than 1e-10 apart \tab 3 \cr
    \code{plot_changed} \tab the PNG files differ (checksum) or their number differs; with the png package, the share of differing pixels is reported, and images whose share is at most \code{plot_tol} are not labelled \tab 3 \cr
@@ -113,11 +113,22 @@ further. Numbers that differ by less than \code{tol} are counted,
 not listed: such differences come from optimisers and floating point, not from a
 change in method.
 
+\strong{Values.} In steps that collect values (see \code{\link[=step]{step()}}), numbers are compared as
+numbers, and strings of up to 120 characters, factors, dates and times as text. Each
+object is compared by its class, its size (the length of a vector or list, the rows
+of a table, the dimensions of a matrix) and its names too, and \code{detail} says which
+changed: a result that got shorter is one \code{value_moved}, \verb{length 5} to \verb{length 3},
+not one for each element it lost. Elements and rows are matched by name where they
+have names, so their order is not compared. Not told apart are whole numbers stored
+as integers or as doubles, and strings of more than 120 characters. Time differences
+are compared by class and size only, since most say how long something took, and the
+time or date of the run itself (\code{Sys.time()}, \code{Sys.Date()}) is no difference.
+
 \strong{Determinism.} With \code{order = "abba"} each version ran twice, and its two runs of
 a step are first compared with each other, by the same rules. What differs between
 them comes from the step (unseeded randomness, a clock), not from the version, and is
 left out of the comparison of the versions: the numbers and short strings, the
-element names, the warnings (also when only their numbers differ, as a convergence
+objects whose class, size or names differ, the element names, the warnings (also when only their numbers differ, as a convergence
 warning that names its gradient), the condition classes, the images whose drawing
 differs (when both versions draw as many images), the number of images, and the
 lines of the console output and of the printed value that differ. The step gets an
@@ -159,10 +170,12 @@ package the step uses are attached to the step and to each of its differences
 when it is a method for the class of the step's last visible value (so
 \code{print.myclass()} for a printed \code{myclass} object), or when it produced an object
 the step uses: \code{fit <- fit_model(d)} in one step makes \code{summary(fit)} in a later
-step use \code{fit_model()} too, following assignments through the scenario. A bullet
+step use \code{fit_model()} too, following assignments through the scenario. An object
+assigned anew no longer counts as made by what made its old value. A bullet
 "names" a function as
 \code{fn()}, \code{pkg::fn()}, \code{`fn`}, or, for names with a dot or an underscore, the
-bare name. A difference whose step has no such bullet gets \code{no_news = TRUE}. A
+bare name. A difference whose step has no such bullet gets \code{no_news = TRUE}, or
+\code{NA} when the candidate has no NEWS file that could be read. A
 large release can have dozens of bullets for a step, so each difference keeps at
 most three, those naming an element of its path first (\code{converged} for
 \code{fit$diagnostics$converged}), then those using a word that fits its kind

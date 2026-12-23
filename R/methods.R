@@ -14,7 +14,8 @@
 #'   (number of steps) and `where` (the first few `scenario/step`). A new field in a
 #'   model object, found in every step that holds such an object, is then one row.
 #' @param no_news `TRUE` keeps only differences in steps that no NEWS bullet names
-#'   (see "NEWS candidates" in [compare_runs()]); `FALSE` keeps only those with a
+#'   (see "NEWS candidates" in [compare_runs()]), which is all of them when the
+#'   candidate has no NEWS file that could be read; `FALSE` keeps only those with a
 #'   candidate bullet.
 #' @param ... Must be empty; a misspelled filter (`kinds =`) is an error rather than
 #'   an unfiltered table.
@@ -52,7 +53,8 @@ differences.pkgdossier_comparison <- function(x, kind = NULL, scenario = NULL,
   }
   if (!is.null(no_news)) {
     stopifnot(is.logical(no_news), length(no_news) == 1L, !is.na(no_news))
-    out <- out[!is.na(out$no_news) & out$no_news == no_news, , drop = FALSE]
+    # NA, from a candidate without a NEWS file that could be read: no bullet names it
+    out <- out[(!out$no_news %in% FALSE) == no_news, , drop = FALSE]
   }
   if (!is.null(kind)) {
     bad <- setdiff(kind, names(difference_kinds()))
