@@ -99,12 +99,13 @@ test_that("an added or removed element is labelled once, S7 properties too", {
   # below the depth element names are read to, the list's size says it
   deep <- function(...) list(p = list(q = list(r = list(...))))
   expect_equal(labels(deep(s = 1, t = 2), deep(s = 1)), "value_moved x$p$q$r")
-  skip_if_not_installed("S7")
-  number <- S7::class_numeric
-  old <- S7::new_class("pt", properties = list(a = number, b = number))
-  new <- S7::new_class("pt", properties = list(a = number))
-  expect_equal(labels(old(a = 1, b = 2), new(a = 1)), "field_removed x@b")
-  expect_equal(labels(old(a = 1, b = 2), old(a = 1, b = 3)), "value_moved x@b")
+  # The attributes the runner reads from an S7 object: its class and its properties. S7
+  # itself needs a newer R than this package, so the tests do not depend on it.
+  pt <- function(...) {
+    structure(list(), class = c("pt", "S7_object"), S7_class = structure(list(), properties = list(...)), ...)
+  }
+  expect_equal(labels(pt(a = 1, b = 2), pt(a = 1)), "field_removed x@b")
+  expect_equal(labels(pt(a = 1, b = 2), pt(a = 1, b = 3)), "value_moved x@b")
 })
 
 test_that("what the clock says and how long something took are no differences", {
