@@ -33,6 +33,7 @@ Suggests:
     ps,
     R6,
     rmarkdown,
+    S7,
     testthat (>= 3.1.7),
     withr
 VignetteBuilder: knitr
