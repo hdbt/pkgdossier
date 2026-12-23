@@ -1,5 +1,47 @@
 # Changelog
 
+## pkgdossier (development version)
+
+- `check_differences(no_news = TRUE)`, the check of the GitHub Actions
+  workflow template, no longer passes when the candidate has no NEWS
+  file that could be read. Whether a bullet names a difference is then
+  unknown (`no_news` is `NA`), and `differences(no_news = TRUE)` dropped
+  such rows, so the check returned `TRUE` even with new errors. It now
+  keeps them, and the error says that there is no NEWS file. Packages
+  without one that use the workflow may see the check fail for the first
+  time.
+
+- A step that assigns a name anew is no longer matched to the NEWS
+  bullets of the functions that made the name’s old value: after
+  `x <- f()`, the step `x <- g()` was said to use `f()` as well, so a
+  bullet about `f()` cleared `no_news` for a new error in `g()`, and the
+  check above passed. Assignments inside a call, as in
+  `suppressWarnings(x <- g())`, are followed too.
+
+- Steps that collect values now find changes they used to miss unless
+  the value was also printed. `value_moved` reports an object whose
+  class, size or names changed (a vector that got shorter, a table with
+  fewer rows, a number that became a vector or `NULL`), and changed
+  text, factors, dates and times in vectors and data-frame columns; only
+  single strings were compared before. A changed class or size is found
+  for objects over the size caps and of the classes in `skip_classes`
+  too. S7 properties are reported as `field_removed` and `field_added`,
+  as S4 slots are.
+  [`?compare_runs`](https://hdbt.github.io/pkgdossier/reference/compare_runs.md)
+  says how values are compared, under “Values”. Rules for accepted
+  differences still match, but the differences newly found are not
+  accepted yet, so `check_differences(max_severity = 2)` may report
+  them. The runner changed, so the first
+  [`run_scenarios()`](https://hdbt.github.io/pkgdossier/reference/run_scenarios.md)
+  after upgrading makes every run again.
+
+- The report lists the size caps that applied under the candidate, not
+  only those under the baseline.
+  [`write_dossier_json()`](https://hdbt.github.io/pkgdossier/reference/write_dossier_json.md)
+  writes the objects whose class, size or names changed (`shape_changed`
+  in a step’s `values`, `shapes` in its `noise`), and its
+  `schema_version` is now `"0.3.0"`.
+
 ## pkgdossier 0.2.0
 
 - The runner sets the random-number state only with

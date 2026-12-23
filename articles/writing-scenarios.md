@@ -87,13 +87,15 @@ Each step has a kind:
 | `"print"` | as `"run"`, and the printed form of its value, compared on its own |
 | `"plot"` | as `"run"`, with plots drawn at `w` by `h` inches |
 
-`values = TRUE` makes a step collect every number and short string in
-its visible value and in any object it assigns at top level, with the
-element names users’ code might read (`fit$estimates$se`). Moved numbers
-(`value_moved`) and removed and added elements (`field_removed`,
-`field_added`) are found from these; without them, a step’s results are
-compared only as printed text. Objects of heavy classes, such as model
-fits and plots, are not walked (see
+`values = TRUE` makes a step collect every number, short string and date
+in its visible value and in any object it assigns at top level, with the
+class, size and names of each object and the element names users’ code
+might read (`fit$estimates$se`). Moved numbers, changed text and results
+that changed their class, length or rows (`value_moved`) and removed and
+added elements (`field_removed`, `field_added`) are found from these;
+without them, a step’s results are compared only as printed text.
+Objects of heavy classes, such as model fits and plots, are not walked
+(see
 [`default_skip_classes()`](https://hdbt.github.io/pkgdossier/reference/default_skip_classes.md)):
 collect what users read from them, `coef(fit)` or `summary(fit)`, in a
 step of its own. Vignette chunks and examples collect values by default;

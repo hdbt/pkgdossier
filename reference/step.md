@@ -88,10 +88,13 @@ Kinds of step:
 - `"plot"`: drawn to PNG at `w` x `h` inches.
 
 Every step captures console output, warnings, errors and plots whatever
-its kind. With `values = TRUE` the step also collects every number and
-short string inside its visible value, and inside any object it assigns
-at top level, keyed by path, plus the element names a user's code might
-read (`x$foo$bar`).
+its kind. With `values = TRUE` the step also collects every number,
+short string, date and time inside its visible value, and inside any
+object it assigns at top level, keyed by path, plus the class, size and
+names of each object and the element names a user's code might read
+(`x$foo$bar`). "Values" in
+[`compare_runs()`](https://hdbt.github.io/pkgdossier/reference/compare_runs.md)
+says how they are compared.
 
 ## Examples
 

@@ -118,12 +118,13 @@ dossier(
   for visible values, default 6), `assign_depth` (for assigned objects,
   3), `max_rows` (data-frame rows, 200), `max_length` (vector
   length, 200) and `max_cells` (matrix cells, 400). What a cap skips is
-  reported.
+  reported, and its class and size are compared all the same.
 
 - skip_classes:
 
   Classes whose objects are not walked when collecting numbers and
-  element names (heavy model fits, plots, environments). See
+  element names (heavy model fits, plots, environments); only their
+  class, and the number of rows of a table, are compared. See
   [`default_skip_classes()`](https://hdbt.github.io/pkgdossier/reference/default_skip_classes.md).
 
 - deps:
@@ -196,7 +197,7 @@ dossier("MAIHDA",
 #>   capture:   width 80, 100 dpi, LANGUAGE en
 #>   collect:   default caps; default skipped classes
 #>   deps:      shared, from the current library paths
-#>   work:      /tmp/RtmpejjBHM/dossier-0.3.0
+#>   work:      /tmp/RtmpYN9IBy/dossier-0.3.0
 
 # the whole pipeline, on the small package bundled for examples
 if (FALSE) { # \dontrun{

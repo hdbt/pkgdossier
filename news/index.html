@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">pkgdossier</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -39,6 +39,13 @@
       <small>Source: <a href="https://github.com/hdbt/pkgdossier/blob/main/NEWS.md" class="external-link"><code>NEWS.md</code></a></small>
     </div>
 
+    <div class="section level2">
+<h2 class="pkg-version" data-toc-text="development version" id="pkgdossier-development-version">pkgdossier (development version)<a class="anchor" aria-label="anchor" href="#pkgdossier-development-version"></a></h2>
+<ul><li><p><code>check_differences(no_news = TRUE)</code>, the check of the GitHub Actions workflow template, no longer passes when the candidate has no NEWS file that could be read. Whether a bullet names a difference is then unknown (<code>no_news</code> is <code>NA</code>), and <code>differences(no_news = TRUE)</code> dropped such rows, so the check returned <code>TRUE</code> even with new errors. It now keeps them, and the error says that there is no NEWS file. Packages without one that use the workflow may see the check fail for the first time.</p></li>
+<li><p>A step that assigns a name anew is no longer matched to the NEWS bullets of the functions that made the name’s old value: after <code>x &lt;- f()</code>, the step <code>x &lt;- g()</code> was said to use <code>f()</code> as well, so a bullet about <code>f()</code> cleared <code>no_news</code> for a new error in <code>g()</code>, and the check above passed. Assignments inside a call, as in <code>suppressWarnings(x &lt;- g())</code>, are followed too.</p></li>
+<li><p>Steps that collect values now find changes they used to miss unless the value was also printed. <code>value_moved</code> reports an object whose class, size or names changed (a vector that got shorter, a table with fewer rows, a number that became a vector or <code>NULL</code>), and changed text, factors, dates and times in vectors and data-frame columns; only single strings were compared before. A changed class or size is found for objects over the size caps and of the classes in <code>skip_classes</code> too. S7 properties are reported as <code>field_removed</code> and <code>field_added</code>, as S4 slots are. <code><a href="../reference/compare_runs.html">?compare_runs</a></code> says how values are compared, under “Values”. Rules for accepted differences still match, but the differences newly found are not accepted yet, so <code>check_differences(max_severity = 2)</code> may report them. The runner changed, so the first <code><a href="../reference/run_scenarios.html">run_scenarios()</a></code> after upgrading makes every run again.</p></li>
+<li><p>The report lists the size caps that applied under the candidate, not only those under the baseline. <code><a href="../reference/write_dossier_json.html">write_dossier_json()</a></code> writes the objects whose class, size or names changed (<code>shape_changed</code> in a step’s <code>values</code>, <code>shapes</code> in its <code>noise</code>), and its <code>schema_version</code> is now <code>"0.3.0"</code>.</p></li>
+</ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="0.2.0" id="pkgdossier-020">pkgdossier 0.2.0<a class="anchor" aria-label="anchor" href="#pkgdossier-020"></a></h2>
 <ul><li><p>The runner sets the random-number state only with <code><a href="https://rdrr.io/r/base/Random.html" class="external-link">set.seed()</a></code> and no longer assigns <code>.Random.seed</code>. With <code>reseed = "step"</code> (the default) nothing changes: timed repeats start from the seed their step’s captured run started from. With <code>reseed = "scenario"</code> timed steps are no longer repeated, since nothing could put the stream back where the captured run left it; their times come from the captured runs and are shown without a <code>slower</code> or <code>faster</code> label, and <code>not_repeated</code> says why.</p></li>

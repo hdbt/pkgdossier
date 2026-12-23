@@ -28,7 +28,7 @@ write_dossier_json(x, path)
 
 ## Details
 
-- `schema` (`"pkgdossier"`) and `schema_version` (`"0.2.0"`);
+- `schema` (`"pkgdossier"`) and `schema_version` (`"0.3.0"`);
 
 - `meta`: package, version labels, the provenance of both versions (as
   recorded by
@@ -48,7 +48,8 @@ write_dossier_json(x, path)
   code, both versions' errors (`error`, `error_class`), `warnings`,
   console `transcript`, line diffs (`transcript_diff`, `printed_diff`:
   rows of `[op, base, cand]` with op `=`, `~`, `-` or `+`), `values`
-  (numbers compared, changed, tiny, only on one side), `struct` (element
+  (numbers and short strings compared, changed, tiny, only on one side,
+  and the objects whose class, size or names changed), `struct` (element
   paths only in one version), `time` (median, min, max and number of
   timings per version), `plot` (whether the images differ, and the image
   files relative to the work folder), `news` (candidate NEWS bullets),

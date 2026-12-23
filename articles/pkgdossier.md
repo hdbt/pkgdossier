@@ -36,7 +36,7 @@ d
 #>   capture:   width 80, 100 dpi, LANGUAGE en
 #>   collect:   default caps; default skipped classes
 #>   deps:      shared, from the current library paths
-#>   work:      /tmp/RtmpwyYXcm/pkgdossier-example
+#>   work:      /tmp/RtmpJ6dlNC/pkgdossier-example
 ```
 
 [`run_dossier()`](https://hdbt.github.io/pkgdossier/reference/run_dossier.md)
@@ -285,7 +285,7 @@ Scenario problems (error under both versions): api/err_class.
 Two runs of one version disagree in these steps, and what disagrees is
 not compared: 1.0.0 api/noisy; 1.1.0 api/noisy.
 
-_(pkgdossier 0.2.0, R version 4.5.1 (2025-06-13 ucrt), abba runs, 3 timed repeat(s) per timed step.)
+_(pkgdossier 0.2.0.9000, R version 4.5.1 (2025-06-13 ucrt), abba runs, 3 timed repeat(s) per timed step.)
 
 The package ships a GitHub Actions workflow that runs a dossier of the
 CRAN release against each pull request and posts this summary:

@@ -11,7 +11,7 @@ Its top level:"><meta property="og:image" content="https://hdbt.github.io/pkgdos
 
     <a class="navbar-brand me-2" href="../index.html">pkgdossier</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -74,7 +74,7 @@ Its top level:</p>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
 
-<ul><li><p><code>schema</code> (<code>"pkgdossier"</code>) and <code>schema_version</code> (<code>"0.2.0"</code>);</p></li>
+<ul><li><p><code>schema</code> (<code>"pkgdossier"</code>) and <code>schema_version</code> (<code>"0.3.0"</code>);</p></li>
 <li><p><code>meta</code>: package, version labels, the provenance of both versions (as recorded
 by <code><a href="prepare_versions.html">prepare_versions()</a></code>), the run plan, the environment of the first run of
 each version (R version, dependency versions, machine, seed, repeats), machine
@@ -87,7 +87,8 @@ file read, a note, and the bullets after the baseline's version);</p></li>
 and <code>steps</code>. Each step holds <code>status</code>, <code>kinds</code>, the code, both versions' errors
 (<code>error</code>, <code>error_class</code>), <code>warnings</code>, console <code>transcript</code>, line diffs
 (<code>transcript_diff</code>, <code>printed_diff</code>: rows of <code>[op, base, cand]</code> with op <code>=</code>, <code>~</code>,
-<code>-</code> or <code>+</code>), <code>values</code> (numbers compared, changed, tiny, only on one side),
+<code>-</code> or <code>+</code>), <code>values</code> (numbers and short strings compared, changed, tiny,
+only on one side, and the objects whose class, size or names changed),
 <code>struct</code> (element paths only in one version), <code>time</code> (median, min, max and
 number of timings per version), <code>plot</code> (whether the images differ, and the
 image files relative to the work folder), <code>news</code> (candidate NEWS bullets),

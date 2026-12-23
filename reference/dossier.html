@@ -15,7 +15,7 @@ in the work folder:"><meta property="og:image" content="https://hdbt.github.io/p
 
     <a class="navbar-brand me-2" href="../index.html">pkgdossier</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -154,12 +154,14 @@ it alone.</p></dd>
 <dd><p>Size caps for collecting numbers, any of <code>max_depth</code> (nesting depth
 for visible values, default 6), <code>assign_depth</code> (for assigned objects, 3),
 <code>max_rows</code> (data-frame rows, 200), <code>max_length</code> (vector length, 200) and
-<code>max_cells</code> (matrix cells, 400). What a cap skips is reported.</p></dd>
+<code>max_cells</code> (matrix cells, 400). What a cap skips is reported, and its class and
+size are compared all the same.</p></dd>
 
 
 <dt id="arg-skip-classes">skip_classes<a class="anchor" aria-label="anchor" href="#arg-skip-classes"></a></dt>
 <dd><p>Classes whose objects are not walked when collecting numbers
-and element names (heavy model fits, plots, environments). See
+and element names (heavy model fits, plots, environments); only their class, and
+the number of rows of a table, are compared. See
 <code><a href="default_skip_classes.html">default_skip_classes()</a></code>.</p></dd>
 
 
@@ -215,7 +217,7 @@ which is cheap to call again on stored runs.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   capture:   width 80, 100 dpi, LANGUAGE en</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   collect:   default caps; default skipped classes</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   deps:      shared, from the current library paths</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   work:      /tmp/RtmpejjBHM/dossier-0.3.0</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   work:      /tmp/RtmpYN9IBy/dossier-0.3.0</span>
 <span class="r-in"><span></span></span>
 <span class="r-in"><span><span class="co"># the whole pipeline, on the small package bundled for examples</span></span></span>
 <span class="r-in"><span><span class="kw">if</span> <span class="op">(</span><span class="cn">FALSE</span><span class="op">)</span> <span class="op">{</span> <span class="co"># \dontrun{</span></span></span>

@@ -176,7 +176,8 @@ defines every kind.
 A difference flagged `[no NEWS]`, `no_news = TRUE` in
 [`differences()`](https://hdbt.github.io/pkgdossier/reference/differences.md),
 is in a step that no bullet of the candidate’s NEWS names. These are the
-changes users may meet without being told:
+changes users may meet without being told (without a NEWS file,
+`no_news` is `NA` and `no_news = TRUE` keeps every difference):
 
 ``` r
 
@@ -304,7 +305,7 @@ cmp
 #> 
 #> 2 difference(s) in udfixture's own DESCRIPTION fields (Version, Packaged, ...), as an example printing sessionInfo() shows them, are not listed.
 #> 
-#> 7 difference(s) accepted by 7 rule(s) in /tmp/RtmpNmtLMm/accepted.csv; not counted above.
+#> 7 difference(s) accepted by 7 rule(s) in /tmp/Rtmpr7HcbB/accepted.csv; not counted above.
 #> 
 #> Coverage: the scenarios use 17 of 18 exported functions. Not used: new_helper.
 #> 

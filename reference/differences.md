@@ -47,8 +47,9 @@ differences(
 
   `TRUE` keeps only differences in steps that no NEWS bullet names (see
   "NEWS candidates" in
-  [`compare_runs()`](https://hdbt.github.io/pkgdossier/reference/compare_runs.md));
-  `FALSE` keeps only those with a candidate bullet.
+  [`compare_runs()`](https://hdbt.github.io/pkgdossier/reference/compare_runs.md)),
+  which is all of them when the candidate has no NEWS file that could be
+  read; `FALSE` keeps only those with a candidate bullet.
 
 - accepted:
 

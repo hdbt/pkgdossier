@@ -13,7 +13,7 @@ as written and run unchanged under both versions."><meta property="og:image" con
 
     <a class="navbar-brand me-2" href="../index.html">pkgdossier</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -127,9 +127,11 @@ the report.</p></dd>
 own.</p></li>
 <li><p><code>"plot"</code>: drawn to PNG at <code>w</code> x <code>h</code> inches.</p></li>
 </ul><p>Every step captures console output, warnings, errors and plots whatever its kind.
-With <code>values = TRUE</code> the step also collects every number and short string inside
-its visible value, and inside any object it assigns at top level, keyed by path,
-plus the element names a user's code might read (<code>x$foo$bar</code>).</p>
+With <code>values = TRUE</code> the step also collects every number, short string, date and
+time inside its visible value, and inside any object it assigns at top level, keyed
+by path, plus the class, size and names of each object and the element names a
+user's code might read (<code>x$foo$bar</code>). "Values" in <code><a href="compare_runs.html">compare_runs()</a></code> says how they are
+compared.</p>
     </div>
 
     <div class="section level2">

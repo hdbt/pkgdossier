@@ -27,7 +27,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">pkgdossier</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -295,7 +295,9 @@ defines every kind.</p>
 <p>A difference flagged <code>[no NEWS]</code>,
 <code>no_news = TRUE</code> in <code><a href="../reference/differences.html">differences()</a></code>, is in a step
 that no bullet of the candidate’s NEWS names. These are the changes
-users may meet without being told:</p>
+users may meet without being told (without a NEWS file,
+<code>no_news</code> is <code>NA</code> and <code>no_news = TRUE</code>
+keeps every difference):</p>
 <div class="sourceCode" id="cb4"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">silent</span> <span class="op">&lt;-</span> <span class="fu"><a href="../reference/differences.html">differences</a></span><span class="op">(</span><span class="va">cmp</span>, no_news <span class="op">=</span> <span class="cn">TRUE</span>, max_severity <span class="op">=</span> <span class="fl">2</span><span class="op">)</span></span>
 <span><span class="va">silent</span><span class="op">[</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"scenario"</span>, <span class="st">"step"</span>, <span class="st">"kind"</span>, <span class="st">"path"</span><span class="op">)</span><span class="op">]</span></span>
@@ -403,7 +405,7 @@ is rebuilt or rerun to apply the rules, only compared again:</p>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; 2 difference(s) in udfixture's own DESCRIPTION fields (Version, Packaged, ...), as an example printing sessionInfo() shows them, are not listed.</span></span>
 <span><span class="co">#&gt; </span></span>
-<span><span class="co">#&gt; 7 difference(s) accepted by 7 rule(s) in /tmp/RtmpNmtLMm/accepted.csv; not counted above.</span></span>
+<span><span class="co">#&gt; 7 difference(s) accepted by 7 rule(s) in /tmp/Rtmpr7HcbB/accepted.csv; not counted above.</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Coverage: the scenarios use 17 of 18 exported functions. Not used: new_helper.</span></span>
 <span><span class="co">#&gt; </span></span>

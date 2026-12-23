@@ -37,7 +37,9 @@ check_differences(
 
 - no_news:
 
-  `TRUE` considers only differences no NEWS bullet names.
+  `TRUE` considers only differences no NEWS bullet names. When the
+  candidate has no NEWS file that could be read, that is every
+  difference, and the error says so.
 
 ## Value
 

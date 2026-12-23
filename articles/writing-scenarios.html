@@ -27,7 +27,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">pkgdossier</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">0.2.0.9000</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -176,11 +176,12 @@ on its own</td>
 </tr>
 </tbody>
 </table>
-<p><code>values = TRUE</code> makes a step collect every number and
-short string in its visible value and in any object it assigns at top
-level, with the element names users’ code might read
-(<code>fit$estimates$se</code>). Moved numbers
-(<code>value_moved</code>) and removed and added elements
+<p><code>values = TRUE</code> makes a step collect every number, short
+string and date in its visible value and in any object it assigns at top
+level, with the class, size and names of each object and the element
+names users’ code might read (<code>fit$estimates$se</code>). Moved
+numbers, changed text and results that changed their class, length or
+rows (<code>value_moved</code>) and removed and added elements
 (<code>field_removed</code>, <code>field_added</code>) are found from
 these; without them, a step’s results are compared only as printed text.
 Objects of heavy classes, such as model fits and plots, are not walked

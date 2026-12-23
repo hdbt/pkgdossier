@@ -99,7 +99,7 @@ cat(write_dossier_md(cmp))
 
     Two runs of one version disagree in these steps, and what disagrees is not compared: 1.0.0 api/noisy; 1.1.0 api/noisy.
 
-    <sub>pkgdossier 0.2.0, R version 4.6.2 (2026-10-29), abba runs, 3 timed repeat(s) per timed step.</sub>
+    <sub>pkgdossier 0.2.0.9000, R version 4.6.2 (2026-10-29), abba runs, 3 timed repeat(s) per timed step.</sub>
 
 In the workflow it ends with a link to the run, where the report can be
 downloaded.
@@ -181,6 +181,10 @@ so the report and the comment are there either way. To be stricter, use
 `max_severity = 2`, so that moved numbers and new warnings fail it too,
 or drop `no_news = TRUE`, so that a NEWS bullet alone does not pass a
 change. To report without failing, remove the step.
+
+A package without a NEWS file has no bullets that could name anything,
+so every severe change that is not accepted fails the check, and the
+message says that there is no NEWS file.
 
 ## Adjusting the run
 
