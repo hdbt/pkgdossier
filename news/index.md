@@ -25,8 +25,10 @@
   text, factors, dates and times in vectors and data-frame columns; only
   single strings were compared before. A changed class or size is found
   for objects over the size caps and of the classes in `skip_classes`
-  too. S7 properties are reported as `field_removed` and `field_added`,
-  as S4 slots are.
+  too. The text of a vector or table that got longer or shorter is
+  matched in order, so an element put in at the start is one difference,
+  not one for every element after it. S7 properties are reported as
+  `field_removed` and `field_added`, as S4 slots are.
   [`?compare_runs`](https://hdbt.github.io/pkgdossier/reference/compare_runs.md)
   says how values are compared, under “Values”. Rules for accepted
   differences still match, but the differences newly found are not
@@ -34,6 +36,12 @@
   them. The runner changed, so the first
   [`run_scenarios()`](https://hdbt.github.io/pkgdossier/reference/run_scenarios.md)
   after upgrading makes every run again.
+
+- The library folder a version is installed in, as
+  [`system.file()`](https://rdrr.io/r/base/system.file.html) shows it,
+  is written `<library>` in what a step prints or returns. Each version
+  has its own, so a step that showed the path had a difference that was
+  pkgdossier’s, not the package’s.
 
 - The report lists the size caps that applied under the candidate, not
   only those under the baseline.

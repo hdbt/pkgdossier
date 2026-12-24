@@ -156,12 +156,16 @@ its size (the length of a vector or list, the rows of a table, the
 dimensions of a matrix) and its names too, and `detail` says which
 changed: a result that got shorter is one `value_moved`, `length 5` to
 `length 3`, not one for each element it lost. Elements and rows are
-matched by name where they have names, so their order is not compared.
-Not told apart are whole numbers stored as integers or as doubles, and
-strings of more than 120 characters. Time differences are compared by
-class and size only, since most say how long something took, and the
-time or date of the run itself
-([`Sys.time()`](https://rdrr.io/r/base/Sys.time.html),
+matched by name where they have names, so their order is not compared,
+and else by their place. The text of a vector or table that got longer
+or shorter is matched in order instead, so that an element put in at the
+start does not count as a change of every other: only text that was
+replaced is reported beside the new size, by its place in the baseline,
+and the report lists the elements only one version has. Not told apart
+are whole numbers stored as integers or as doubles, and strings of more
+than 120 characters. Time differences are compared by class and size
+only, since most say how long something took, and the time or date of
+the run itself ([`Sys.time()`](https://rdrr.io/r/base/Sys.time.html),
 [`Sys.Date()`](https://rdrr.io/r/base/Sys.time.html)) is no difference.
 
 **Determinism.** With `order = "abba"` each version ran twice, and its

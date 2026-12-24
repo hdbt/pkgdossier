@@ -158,7 +158,10 @@ can fail in later scenarios.
 
 Paths and memory addresses change from run to run: in what a step
 prints, warns or returns as text, the session's temporary folder is
-written `<tempdir>`, the run's folder `<run>`, a temporary file name (as
+written `<tempdir>`, the run's folder `<run>`, the library the version
+is installed in (its own, as
+[`system.file()`](https://rdrr.io/r/base/system.file.html) shows it)
+`<library>`, a temporary file name (as
 [`tempfile()`](https://rdrr.io/r/base/tempfile.html) makes, also bare,
 as `dir(tempdir())` lists it) `<tempfile>`, and an address (a formula's
 `<environment: 0x55e7ad2f3268>`, or `0x` and 8 to 16 hex digits as

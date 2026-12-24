@@ -186,9 +186,10 @@ loading it beforehand. A package that only a function the code calls loads stays
 loaded after its scenario without those options, and can fail in later scenarios.</p>
 <p>Paths and memory addresses change from run to run: in what a step prints, warns
 or returns as text, the session's temporary folder is written <code>&lt;tempdir&gt;</code>, the
-run's folder <code>&lt;run&gt;</code>, a temporary file name (as <code><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile()</a></code> makes, also bare, as
-<code>dir(tempdir())</code> lists it) <code>&lt;tempfile&gt;</code>, and an address (a formula's
-<code>&lt;environment: 0x55e7ad2f3268&gt;</code>, or <code>0x</code> and 8 to 16 hex digits as
+run's folder <code>&lt;run&gt;</code>, the library the version is installed in (its own, as
+<code><a href="https://rdrr.io/r/base/system.file.html" class="external-link">system.file()</a></code> shows it) <code>&lt;library&gt;</code>, a temporary file name (as <code><a href="https://rdrr.io/r/base/tempfile.html" class="external-link">tempfile()</a></code>
+makes, also bare, as <code>dir(tempdir())</code> lists it) <code>&lt;tempfile&gt;</code>, and an address (a
+formula's <code>&lt;environment: 0x55e7ad2f3268&gt;</code>, or <code>0x</code> and 8 to 16 hex digits as
 <code><a href="https://rdrr.io/r/base/tracemem.html" class="external-link">tracemem()</a></code> and data.table's <code>address()</code> show them) <code>0x&lt;address&gt;</code>, so a step that
 shows one still compares. A <code><a href="https://rdrr.io/r/base/system.time.html" class="external-link">system.time()</a></code> or <code><a href="https://rdrr.io/r/base/proc.time.html" class="external-link">proc.time()</a></code> result a step shows as
 its value, or keeps in a variable, is left out of its printed output and numbers:
