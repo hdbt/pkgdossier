@@ -11,6 +11,34 @@
   without one that use the workflow may see the check fail for the first
   time.
 
+- The workflow template’s comment no longer shows the results of an
+  earlier push as if they were the last one’s. When the dossier fails,
+  the comment says that there are no results for the commit and links to
+  the log; it used to stay as it was. A new push stops the run of the
+  one before it, which could end later and post its older results, and
+  the comment’s heading names the commit the results are for.
+  Repositories that copied the template should copy it again, with
+  `overwrite = TRUE` in
+  [`file.copy()`](https://rdrr.io/r/base/files.html), which otherwise
+  keeps the old file.
+
+- What a package prints or writes in its NEWS no longer acts in that
+  comment. An `@name` in an error or a changed value, or in a NEWS
+  bullet that thanks a contributor, notified that person; `#12`, or the
+  address of an issue, left a reference on the issue; and HTML such as
+  `<details>` could hide what followed it.
+  [`write_dossier_md()`](https://hdbt.github.io/pkgdossier/reference/write_dossier_md.md)
+  now writes values, paths and function names as code, and so each word
+  of a NEWS bullet or a message that GitHub would act on; links in the
+  bullets of a `NEWS.md` are replaced by their text. The name of an
+  operator with a `|` in it, such as `%|%`, no longer breaks the table.
+
+- A difference in very long text no longer stops
+  [`run_dossier()`](https://hdbt.github.io/pkgdossier/reference/run_dossier.md)
+  and [`print()`](https://rdrr.io/r/base/print.html) with “variable
+  names are limited to 10000 bytes”. A progress bar that only one of the
+  versions shows could be enough, as all its states are one line.
+
 - A step that assigns a name anew is no longer matched to the NEWS
   bullets of the functions that made the name’s old value: after
   `x <- f()`, the step `x <- g()` was said to use `f()` as well, so a

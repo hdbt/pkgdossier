@@ -95,6 +95,11 @@ run that holds it as an artifact).</p></dd>
     <p>The template <code>system.file("github", "pkgdossier.yaml", package = "pkgdossier")</code>
 is a GitHub Actions workflow that runs a dossier on each pull request and posts
 this summary as a comment.</p>
+<p>What a package prints, names or writes in its NEWS does not act in the comment.
+Values, paths and function names are written as code, which GitHub leaves alone,
+and so is each word of a NEWS bullet or a message that would notify a person
+(<code>@name</code>), reference an issue (<code>#12</code>, or its address) or be taken for HTML. Links
+in the bullets of a <code>NEWS.md</code> are replaced by their text.</p>
     </div>
 
     <div class="section level2">
@@ -135,16 +140,16 @@ this summary as a comment.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> |---|---|---|---|---|</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> | unstable | api/noisy | differs between runs | differs between runs | none |</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> | field_removed | api/result `res$b` | - | - | none |</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> | error_new | api/check `error` | - | `x` must be character | `check_input()` now requires character input and errors o... |</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> | argument_new_required | (namespace)/extend_result `keep` | - | (required) | none |</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> | argument_removed | (namespace)/warn_gone `verbose` | TRUE | - | none |</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> | value_moved | `est$main` in 2 steps | 0.5 | 0.6 | `estimate()` returns a main estimate of 0.6 (was 0.5). |</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> | value_moved | ex_estimate/ex-02 `(value)` | 0.5 | 0.6 | `estimate()` returns a main estimate of 0.6 (was 0.5). |</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> | warning_new | api/warn_new `warning` | - | results may be unstable | none |</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> | condition_class_changed | api/warn_class `warning` | simpleWarning/warning/condition | slowWarning/warning/condition | none |</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> | condition_class_changed | api/err_class `error` | simpleError/error/condition | inputError/error/condition | none |</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> | value_moved | api/label `lab` | alpha | beta | none |</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> | default_changed | (namespace)/report `digits` | 2 | 3 | none |</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> | error_new | api/check `error` | - | `` `x` must be character `` | `check_input()` now requires character input and errors o... |</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> | argument_new_required | (namespace)/`extend_result` `keep` | - | `(required)` | none |</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> | argument_removed | (namespace)/`warn_gone` `verbose` | `TRUE` | - | none |</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> | value_moved | `est$main` in 2 steps | `0.5` | `0.6` | `estimate()` returns a main estimate of 0.6 (was 0.5). |</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> | value_moved | ex_estimate/ex-02 `(value)` | `0.5` | `0.6` | `estimate()` returns a main estimate of 0.6 (was 0.5). |</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> | warning_new | api/warn_new `warning` | - | `results may be unstable` | none |</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> | condition_class_changed | api/warn_class `warning` | `simpleWarning/warning/condition` | `slowWarning/warning/condition` | none |</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> | condition_class_changed | api/err_class `error` | `simpleError/error/condition` | `inputError/error/condition` | none |</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> | value_moved | api/label `lab` | `alpha` | `beta` | none |</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> | default_changed | (namespace)/`report` `digits` | `2` | `3` | none |</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> Coverage: the scenarios use 17 of 18 exported functions. Not used: `new_helper`.</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> </span>

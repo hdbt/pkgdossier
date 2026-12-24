@@ -51,7 +51,7 @@ d
 #>   capture:   width 80, 100 dpi, LANGUAGE en
 #>   collect:   default caps; default skipped classes
 #>   deps:      shared, from the current library paths
-#>   work:      /tmp/Rtmp0qtw3i/pkgdossier-example
+#>   work:      /tmp/RtmpeRRb9y/pkgdossier-example
 if (FALSE) { # \dontrun{
 # installs both versions of udfixture into tempdir() and runs them
 prepare_versions(d)

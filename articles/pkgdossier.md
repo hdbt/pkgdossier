@@ -36,7 +36,7 @@ d
 #>   capture:   width 80, 100 dpi, LANGUAGE en
 #>   collect:   default caps; default skipped classes
 #>   deps:      shared, from the current library paths
-#>   work:      /tmp/Rtmpiillg6/pkgdossier-example
+#>   work:      /tmp/RtmpRpXhhT/pkgdossier-example
 ```
 
 [`run_dossier()`](https://hdbt.github.io/pkgdossier/reference/run_dossier.md)
@@ -266,16 +266,16 @@ steps.
 |----|----|----|----|----|
 | unstable | api/noisy | differs between runs | differs between runs | none |
 | field_removed | api/result `res$b` | \- | \- | none |
-| error_new | api/check `error` | \- | `x` must be character | `check_input()` now requires character input and errors o… |
-| argument_new_required | (namespace)/extend_result `keep` | \- | (required) | none |
-| argument_removed | (namespace)/warn_gone `verbose` | TRUE | \- | none |
-| value_moved | `est$main` in 2 steps | 0.5 | 0.6 | `estimate()` returns a main estimate of 0.6 (was 0.5). |
-| value_moved | ex_estimate/ex-02 `(value)` | 0.5 | 0.6 | `estimate()` returns a main estimate of 0.6 (was 0.5). |
-| warning_new | api/warn_new `warning` | \- | results may be unstable | none |
-| condition_class_changed | api/warn_class `warning` | simpleWarning/warning/condition | slowWarning/warning/condition | none |
-| condition_class_changed | api/err_class `error` | simpleError/error/condition | inputError/error/condition | none |
-| value_moved | api/label `lab` | alpha | beta | none |
-| default_changed | (namespace)/report `digits` | 2 | 3 | none |
+| error_new | api/check `error` | \- | `` `x` must be character `` | `check_input()` now requires character input and errors o… |
+| argument_new_required | (namespace)/`extend_result` `keep` | \- | `(required)` | none |
+| argument_removed | (namespace)/`warn_gone` `verbose` | `TRUE` | \- | none |
+| value_moved | `est$main` in 2 steps | `0.5` | `0.6` | `estimate()` returns a main estimate of 0.6 (was 0.5). |
+| value_moved | ex_estimate/ex-02 `(value)` | `0.5` | `0.6` | `estimate()` returns a main estimate of 0.6 (was 0.5). |
+| warning_new | api/warn_new `warning` | \- | `results may be unstable` | none |
+| condition_class_changed | api/warn_class `warning` | `simpleWarning/warning/condition` | `slowWarning/warning/condition` | none |
+| condition_class_changed | api/err_class `error` | `simpleError/error/condition` | `inputError/error/condition` | none |
+| value_moved | api/label `lab` | `alpha` | `beta` | none |
+| default_changed | (namespace)/`report` `digits` | `2` | `3` | none |
 
 Coverage: the scenarios use 17 of 18 exported functions. Not used:
 `new_helper`.

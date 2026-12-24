@@ -37,6 +37,11 @@ On each pull request the workflow:
 5.  fails the check when a severe difference is left that is neither
     accepted nor named by a NEWS bullet.
 
+The comment never passes off the results of an earlier push as the last
+one’s: its heading names the commit the results are for, a new push
+stops the run of the one before it, and when a later run fails before it
+has a summary, the comment says so and links to the log.
+
 The comment is the text
 [`write_dossier_md()`](https://hdbt.github.io/pkgdossier/reference/write_dossier_md.md)
 writes. For the example dossier bundled with pkgdossier it reads:
@@ -82,16 +87,16 @@ cat(write_dossier_md(cmp))
     |---|---|---|---|---|
     | unstable | api/noisy | differs between runs | differs between runs | none |
     | field_removed | api/result `res$b` | - | - | none |
-    | error_new | api/check `error` | - | `x` must be character | `check_input()` now requires character input and errors o... |
-    | argument_new_required | (namespace)/extend_result `keep` | - | (required) | none |
-    | argument_removed | (namespace)/warn_gone `verbose` | TRUE | - | none |
-    | value_moved | `est$main` in 2 steps | 0.5 | 0.6 | `estimate()` returns a main estimate of 0.6 (was 0.5). |
-    | value_moved | ex_estimate/ex-02 `(value)` | 0.5 | 0.6 | `estimate()` returns a main estimate of 0.6 (was 0.5). |
-    | warning_new | api/warn_new `warning` | - | results may be unstable | none |
-    | condition_class_changed | api/warn_class `warning` | simpleWarning/warning/condition | slowWarning/warning/condition | none |
-    | condition_class_changed | api/err_class `error` | simpleError/error/condition | inputError/error/condition | none |
-    | value_moved | api/label `lab` | alpha | beta | none |
-    | default_changed | (namespace)/report `digits` | 2 | 3 | none |
+    | error_new | api/check `error` | - | `` `x` must be character `` | `check_input()` now requires character input and errors o... |
+    | argument_new_required | (namespace)/`extend_result` `keep` | - | `(required)` | none |
+    | argument_removed | (namespace)/`warn_gone` `verbose` | `TRUE` | - | none |
+    | value_moved | `est$main` in 2 steps | `0.5` | `0.6` | `estimate()` returns a main estimate of 0.6 (was 0.5). |
+    | value_moved | ex_estimate/ex-02 `(value)` | `0.5` | `0.6` | `estimate()` returns a main estimate of 0.6 (was 0.5). |
+    | warning_new | api/warn_new `warning` | - | `results may be unstable` | none |
+    | condition_class_changed | api/warn_class `warning` | `simpleWarning/warning/condition` | `slowWarning/warning/condition` | none |
+    | condition_class_changed | api/err_class `error` | `simpleError/error/condition` | `inputError/error/condition` | none |
+    | value_moved | api/label `lab` | `alpha` | `beta` | none |
+    | default_changed | (namespace)/`report` `digits` | `2` | `3` | none |
 
     Coverage: the scenarios use 17 of 18 exported functions. Not used: `new_helper`.
 
@@ -101,8 +106,13 @@ cat(write_dossier_md(cmp))
 
     <sub>pkgdossier 0.2.0.9000, R version 4.6.2 (2026-10-29), abba runs, 3 timed repeat(s) per timed step.</sub>
 
-In the workflow it ends with a link to the run, where the report can be
-downloaded.
+In the workflow the heading also has the commit, and the comment ends
+with a link to the run, where the report can be downloaded.
+
+What your package prints, and what its NEWS says, does not act in the
+comment. A NEWS bullet that ends in `(@name, #12)` notifies nobody and
+leaves no reference on the issue, as the words that would do so are
+written as code.
 
 ## The baseline
 
@@ -197,8 +207,8 @@ would at the console.
   dossier’s `scenarios` (see [Writing
   scenarios](https://hdbt.github.io/pkgdossier/articles/writing-scenarios.md)).
 - **Time**: the dossier installs two versions and runs every vignette
-  and example four times. The workflow gives the whole run an hour
-  (`timeout = 3600`) and each step five minutes. For a faster run,
+  and example four times. The workflow gives each of these four runs an
+  hour (`timeout = 3600`) and each step five minutes. For a faster run,
   `dossier(..., reps = 0)` makes no timed repeats and
   `run_dossier(..., workers = 2)` makes two runs at once; both leave
   steps unlabelled `slower` or `faster`.

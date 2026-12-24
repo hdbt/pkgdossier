@@ -108,7 +108,7 @@ yet.</p>
 <span><span class="co">#&gt;   capture:   width 80, 100 dpi, LANGUAGE en</span></span>
 <span><span class="co">#&gt;   collect:   default caps; default skipped classes</span></span>
 <span><span class="co">#&gt;   deps:      shared, from the current library paths</span></span>
-<span><span class="co">#&gt;   work:      /tmp/Rtmpiillg6/pkgdossier-example</span></span></code></pre></div>
+<span><span class="co">#&gt;   work:      /tmp/RtmpRpXhhT/pkgdossier-example</span></span></code></pre></div>
 <p><code><a href="../reference/run_dossier.html">run_dossier()</a></code> runs the stages in turn:
 <code><a href="../reference/prepare_versions.html">prepare_versions()</a></code> installs both versions into the work
 folder, <code><a href="../reference/run_scenarios.html">run_scenarios()</a></code> runs the scenarios four times
@@ -440,25 +440,24 @@ of steps.</p>
 <td>api/check <code>error</code>
 </td>
 <td>-</td>
-<td>
-<code>x</code> must be character</td>
+<td><code>`x` must be character</code></td>
 <td>
 <code>check_input()</code> now requires character input and errors
 o…</td>
 </tr>
 <tr class="even">
 <td>argument_new_required</td>
-<td>(namespace)/extend_result <code>keep</code>
+<td>(namespace)/<code>extend_result</code> <code>keep</code>
 </td>
 <td>-</td>
-<td>(required)</td>
+<td><code>(required)</code></td>
 <td>none</td>
 </tr>
 <tr class="odd">
 <td>argument_removed</td>
-<td>(namespace)/warn_gone <code>verbose</code>
+<td>(namespace)/<code>warn_gone</code> <code>verbose</code>
 </td>
-<td>TRUE</td>
+<td><code>TRUE</code></td>
 <td>-</td>
 <td>none</td>
 </tr>
@@ -466,8 +465,8 @@ o…</td>
 <td>value_moved</td>
 <td>
 <code>est$main</code> in 2 steps</td>
-<td>0.5</td>
-<td>0.6</td>
+<td><code>0.5</code></td>
+<td><code>0.6</code></td>
 <td>
 <code>estimate()</code> returns a main estimate of 0.6 (was
 0.5).</td>
@@ -476,8 +475,8 @@ o…</td>
 <td>value_moved</td>
 <td>ex_estimate/ex-02 <code>(value)</code>
 </td>
-<td>0.5</td>
-<td>0.6</td>
+<td><code>0.5</code></td>
+<td><code>0.6</code></td>
 <td>
 <code>estimate()</code> returns a main estimate of 0.6 (was
 0.5).</td>
@@ -487,39 +486,39 @@ o…</td>
 <td>api/warn_new <code>warning</code>
 </td>
 <td>-</td>
-<td>results may be unstable</td>
+<td><code>results may be unstable</code></td>
 <td>none</td>
 </tr>
 <tr class="odd">
 <td>condition_class_changed</td>
 <td>api/warn_class <code>warning</code>
 </td>
-<td>simpleWarning/warning/condition</td>
-<td>slowWarning/warning/condition</td>
+<td><code>simpleWarning/warning/condition</code></td>
+<td><code>slowWarning/warning/condition</code></td>
 <td>none</td>
 </tr>
 <tr class="even">
 <td>condition_class_changed</td>
 <td>api/err_class <code>error</code>
 </td>
-<td>simpleError/error/condition</td>
-<td>inputError/error/condition</td>
+<td><code>simpleError/error/condition</code></td>
+<td><code>inputError/error/condition</code></td>
 <td>none</td>
 </tr>
 <tr class="odd">
 <td>value_moved</td>
 <td>api/label <code>lab</code>
 </td>
-<td>alpha</td>
-<td>beta</td>
+<td><code>alpha</code></td>
+<td><code>beta</code></td>
 <td>none</td>
 </tr>
 <tr class="even">
 <td>default_changed</td>
-<td>(namespace)/report <code>digits</code>
+<td>(namespace)/<code>report</code> <code>digits</code>
 </td>
-<td>2</td>
-<td>3</td>
+<td><code>2</code></td>
+<td><code>3</code></td>
 <td>none</td>
 </tr>
 </tbody>

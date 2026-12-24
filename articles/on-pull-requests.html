@@ -111,6 +111,10 @@ pushes updates that comment rather than adding another;</li>
 <li>fails the check when a severe difference is left that is neither
 accepted nor named by a NEWS bullet.</li>
 </ol>
+<p>The comment never passes off the results of an earlier push as the
+last one’s: its heading names the commit the results are for, a new push
+stops the run of the one before it, and when a later run fails before it
+has a summary, the comment says so and links to the log.</p>
 <p>The comment is the text <code><a href="../reference/write_dossier_md.html">write_dossier_md()</a></code> writes. For
 the example dossier bundled with pkgdossier it reads:</p>
 <div class="sourceCode" id="cb2"><pre class="downlit sourceCode r">
@@ -151,16 +155,16 @@ Identical changes in several steps are listed once, with the number of steps.
 |---|---|---|---|---|
 | unstable | api/noisy | differs between runs | differs between runs | none |
 | field_removed | api/result `res$b` | - | - | none |
-| error_new | api/check `error` | - | `x` must be character | `check_input()` now requires character input and errors o... |
-| argument_new_required | (namespace)/extend_result `keep` | - | (required) | none |
-| argument_removed | (namespace)/warn_gone `verbose` | TRUE | - | none |
-| value_moved | `est$main` in 2 steps | 0.5 | 0.6 | `estimate()` returns a main estimate of 0.6 (was 0.5). |
-| value_moved | ex_estimate/ex-02 `(value)` | 0.5 | 0.6 | `estimate()` returns a main estimate of 0.6 (was 0.5). |
-| warning_new | api/warn_new `warning` | - | results may be unstable | none |
-| condition_class_changed | api/warn_class `warning` | simpleWarning/warning/condition | slowWarning/warning/condition | none |
-| condition_class_changed | api/err_class `error` | simpleError/error/condition | inputError/error/condition | none |
-| value_moved | api/label `lab` | alpha | beta | none |
-| default_changed | (namespace)/report `digits` | 2 | 3 | none |
+| error_new | api/check `error` | - | `` `x` must be character `` | `check_input()` now requires character input and errors o... |
+| argument_new_required | (namespace)/`extend_result` `keep` | - | `(required)` | none |
+| argument_removed | (namespace)/`warn_gone` `verbose` | `TRUE` | - | none |
+| value_moved | `est$main` in 2 steps | `0.5` | `0.6` | `estimate()` returns a main estimate of 0.6 (was 0.5). |
+| value_moved | ex_estimate/ex-02 `(value)` | `0.5` | `0.6` | `estimate()` returns a main estimate of 0.6 (was 0.5). |
+| warning_new | api/warn_new `warning` | - | `results may be unstable` | none |
+| condition_class_changed | api/warn_class `warning` | `simpleWarning/warning/condition` | `slowWarning/warning/condition` | none |
+| condition_class_changed | api/err_class `error` | `simpleError/error/condition` | `inputError/error/condition` | none |
+| value_moved | api/label `lab` | `alpha` | `beta` | none |
+| default_changed | (namespace)/`report` `digits` | `2` | `3` | none |
 
 Coverage: the scenarios use 17 of 18 exported functions. Not used: `new_helper`.
 
@@ -169,8 +173,12 @@ Scenario problems (error under both versions): api/err_class.
 Two runs of one version disagree in these steps, and what disagrees is not compared: 1.0.0 api/noisy; 1.1.0 api/noisy.
 
 &lt;sub&gt;pkgdossier 0.2.0.9000, R version 4.6.2 (2026-10-29), abba runs, 3 timed repeat(s) per timed step.&lt;/sub&gt;</code></pre>
-<p>In the workflow it ends with a link to the run, where the report can
-be downloaded.</p>
+<p>In the workflow the heading also has the commit, and the comment ends
+with a link to the run, where the report can be downloaded.</p>
+<p>What your package prints, and what its NEWS says, does not act in the
+comment. A NEWS bullet that ends in <code>(@name, #12)</code> notifies
+nobody and leaves no reference on the issue, as the words that would do
+so are written as code.</p>
 </div>
 <div class="section level2">
 <h2 id="the-baseline">The baseline<a class="anchor" aria-label="anchor" href="#the-baseline"></a>
@@ -253,11 +261,11 @@ you would at the console.</p>
 to the dossier’s <code>scenarios</code> (see <a href="writing-scenarios.html">Writing scenarios</a>).</li>
 <li>
 <strong>Time</strong>: the dossier installs two versions and runs
-every vignette and example four times. The workflow gives the whole run
-an hour (<code>timeout = 3600</code>) and each step five minutes. For a
-faster run, <code>dossier(..., reps = 0)</code> makes no timed repeats
-and <code>run_dossier(..., workers = 2)</code> makes two runs at once;
-both leave steps unlabelled <code>slower</code> or
+every vignette and example four times. The workflow gives each of these
+four runs an hour (<code>timeout = 3600</code>) and each step five
+minutes. For a faster run, <code>dossier(..., reps = 0)</code> makes no
+timed repeats and <code>run_dossier(..., workers = 2)</code> makes two
+runs at once; both leave steps unlabelled <code>slower</code> or
 <code>faster</code>.</li>
 <li>
 <strong>Dependencies</strong>: both versions run against the
