@@ -337,6 +337,9 @@ test_that("identical changes in several steps group into one row", {
   expect_equal(g$path[g$kind == "output_changed"], "printed") # not a path inside an object
   expect_equal(g$kind, c("value_moved", "output_changed", "field_added"))  # by severity
   expect_equal(nrow(pkgdossier:::group_differences(d[0, ])), 0L)
+  # a progress bar: one line, longer than an argument's name may be in R
+  d$cand[5] <- strrep("=", 16000L)
+  expect_equal(nrow(pkgdossier:::group_differences(d)), 3L)
   expect_equal(nrow(differences(get_res()$cmp, group = TRUE)), nrow(differences(get_res()$cmp)))
 })
 

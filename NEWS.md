@@ -7,6 +7,10 @@
   with new errors. It now keeps them, and the error says that there is no NEWS file.
   Packages without one that use the workflow may see the check fail for the first time.
 
+* A difference in very long text no longer stops `run_dossier()` and `print()` with
+  "variable names are limited to 10000 bytes". A progress bar that only one of the
+  versions shows could be enough, as all its states are one line.
+
 * A step that assigns a name anew is no longer matched to the NEWS bullets of the
   functions that made the name's old value: after `x <- f()`, the step `x <- g()` was
   said to use `f()` as well, so a bullet about `f()` cleared `no_news` for a new error

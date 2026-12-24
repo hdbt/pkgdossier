@@ -79,7 +79,8 @@ group_differences <- function(d) {
   pattern <- change_pattern(d$kind, d$path)
   key <- paste(d$kind, pattern, d$base, d$cand, sep = "\r")
   groups <- split(seq_len(nrow(d)), factor(key, levels = unique(key)))
-  rows <- lapply(groups, function(i) {
+  # unnamed: do.call() would take the keys as argument names, of 10,000 bytes at most
+  rows <- lapply(unname(groups), function(i) {
     where <- unique(paste0(d$scenario[i], "/", d$step[i]))
     news <- d$news[i][!is.na(d$news[i])]
     # the real path when every occurrence has it, the pattern (`*$...`) otherwise
