@@ -6,19 +6,21 @@ runner <- new.env(parent = globalenv())
 sys.source(system.file("runner", "runner.R", package = "pkgdossier"), envir = runner)
 walk_settings <- list(skip_classes = default_skip_classes(), max_rows = 200L, max_length = 200L, max_cells = 400L)
 
-# The record of a step `x <- value`, as the runner makes it.
-assigned <- function(value) {
-  f <- runner$flatten_values(value, "x", 6L, walk_settings)
+# The record of a step `x <- value`, as the runner makes it, or with `name = ""` of a
+# step that shows the value.
+assigned <- function(value, name = "x") {
+  f <- runner$flatten_values(value, name, 6L, walk_settings)
   list(id = "s", kind = "run", label = "s", code = "x <- f()", transcript = character(), printed = character(),
        warnings = character(), warning_classes = list(), shown_errors = character(),
        shown_error_classes = list(), elapsed = 0.01, cpu = 0.01, values = f$values, shapes = f$shapes,
-       struct = runner$struct_paths(value, "x", walk_settings$skip_classes), capped = f$capped,
+       struct = runner$struct_paths(value, name, walk_settings$skip_classes), capped = f$capped,
        plot_md5 = character(), files = character(), w = 7, h = 7)
 }
-compare_values <- function(base, cand, base_b = base, cand_b = cand) {
+compare_values <- function(base, cand, base_b = base, cand_b = cand, name = "x") {
   opts <- list(tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_timings = 5, plot_tol = 0, png = FALSE,
                plots_base = tempdir(), plots_cand = tempdir())
-  pkgdossier:::compare_step(assigned(base), assigned(base_b), assigned(cand), assigned(cand_b), opts)
+  pkgdossier:::compare_step(assigned(base, name), assigned(base_b, name), assigned(cand, name),
+                            assigned(cand_b, name), opts)
 }
 # "path: baseline -> candidate (detail)" for each difference
 found <- function(base, cand, ...) {
@@ -42,6 +44,47 @@ test_that("a vector or table that got longer or shorter is one difference", {
   expect_equal(found(data.frame(v = 1:300), data.frame(v = 1:250)), "x: 300 rows -> 250 rows (size)")
   skip_if_not_installed("data.table")
   expect_equal(found(data.table::data.table(v = 1:3), data.table::data.table(v = 1:2)), "x: 3 rows -> 2 rows (size)")
+})
+
+test_that("text that only moved up or down in a longer or shorter vector is no difference", {
+  size <- function(n, m) sprintf("x: length %d -> length %d (size)", n, m)
+  expect_equal(found(letters[1:5], c("new", letters[1:5])), size(5, 6))
+  expect_equal(found(letters[1:5], letters[c(1, 4, 5)]), size(5, 3))
+  expect_equal(found(factor(letters[1:3]), factor(c("new", letters[1:3]))), size(3, 4))
+  expect_equal(found(c("a", NA, "b"), c("new", "a", NA, "b")), size(3, 4))
+  day <- as.Date("2020-01-01")
+  expect_equal(found(day + 1:3, day + 0:3), size(3, 4))
+  # what was replaced is still reported, by its place in the baseline
+  expect_equal(found(c("a", "b", "c", "d"), c("new", "a", "b", "C", "d")), c("x[3]: c -> C (text)", size(4, 5)))
+  # the report shows what only one version has, each by its own place
+  v <- compare_values(c("a", "b", "c", "d"), c("new", "a", "c", "d", "e"))$values
+  expect_equal(v$text_changed, list())
+  expect_equal(v$only_base, list(list("x[2]", NA_real_, "b")))
+  expect_equal(v$only_cand, list(list("x[1]", NA_real_, "new"), list("x[5]", NA_real_, "e")))
+  # the columns of a table whose rows have no names, and a value that is not assigned
+  df <- data.frame(s = c("u", "u", "v"), t = c("p", "q", "q"), n = 1)
+  df <- df[c(1, 1:3), ]
+  rownames(df) <- NULL
+  longer <- rbind(data.frame(s = "w", t = "p", n = 1), df)
+  expect_equal(found(df, longer), "x: 4 rows -> 5 rows (size)")
+  expect_equal(found(df, longer, name = ""), "(value): 4 rows -> 5 rows (size)")
+  expect_equal(found(letters[1:3], letters[2:3], name = ""), "(value): length 3 -> length 2 (size)")
+  # elements with names are matched by them, and vectors of one length place by place
+  codes <- stats::setNames(c("low", "high"), 1:2)
+  expect_equal(found(codes, stats::setNames(c("low", "mid", "high"), 1:3)), c("x[2]: high -> mid (text)", size(2, 3)))
+  expect_length(found(c("a", "b", "c"), c("b", "c", "a")), 3L)
+})
+
+test_that("text that differs between a version's runs is left out of longer vectors too", {
+  moved <- function(...) with(compare_values(...)$diffs, paste(path, detail)[kind == "value_moved"])
+  base <- function(r) c("a", "b", r, "c")
+  cand <- function(r, b = "b") c("new", "a", b, r, "c")
+  expect_equal(moved(base("r1"), cand("r3"), base("r2"), cand("r4")), "x size")
+  expect_equal(moved(base("r1"), cand("r3", "B"), base("r2"), cand("r4", "B")), c("x[2] text", "x size"))
+  # a change between some runs only
+  expect_equal(moved(base("r"), cand("r", "B"), base("r"), cand("r")), "x size")
+  # the runs of one version disagree on the length: only what has the same place is compared
+  expect_equal(moved(letters[1:3], c("y", "z", letters[1:3]), c("z", letters[1:3])), character())
 })
 
 test_that("text, dates and times are compared, in vectors and in columns", {
@@ -167,17 +210,18 @@ test_that("assigned results are compared in real runs, and no NEWS file passes n
     "  step('kind', 'run', x <- kind(), values = TRUE),",
     "  step('stays', 'run', x <- stays(), values = TRUE),",
     "  step('breaks', 'run', x <- breaks()))"), scen)
+  # what the clock says, a temporary file and the library folder, each version's own
+  stays <- c("stays <- function() list(at = Sys.time(), on = Sys.Date(), took = Sys.time() - Sys.time(), f = tempfile(),",
+             "                         lib = system.file('DESCRIPTION', package = 'udvalues'))")
   d <- dossier("udvalues",
     base = make("0.1.0", c(
       "items <- function() c('a', 'b', 'c')", "table_of <- function() data.frame(v = 1:3)",
       "day <- function() as.Date('2020-01-01')", "kind <- function() structure(list(a = 1), class = 'one')",
-      "stays <- function() list(at = Sys.time(), on = Sys.Date(), took = Sys.time() - Sys.time(), f = tempfile())",
-      "breaks <- function() 1")),
+      stays, "breaks <- function() 1")),
     candidate = make("0.2.0", c(
       "items <- function() c('a', 'B')", "table_of <- function() data.frame(v = 1:2)",
       "day <- function() as.Date('2021-01-01')", "kind <- function() structure(list(a = 1), class = 'two')",
-      "stays <- function() list(at = Sys.time(), on = Sys.Date(), took = Sys.time() - Sys.time(), f = tempfile())",
-      "breaks <- function() stop('broken')")),
+      stays, "breaks <- function() stop('broken')")),
     scenarios = scenario_file(scen), reps = 0L, work = file.path(root, "work"))
   cmp <- run_dossier(d, html = NULL, json = file.path(root, "dossier.json"), open = FALSE, ask = FALSE, quiet = TRUE)
   got <- differences(cmp)

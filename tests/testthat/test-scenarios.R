@@ -347,6 +347,13 @@ test_that("paths that change from run to run are masked", {
                                  "<environment: namespace:stats>", "0x1f is hex"), a),
                c("<environment: 0x<address>>", "<bytecode: 0x<address>>",
                  "<environment: namespace:stats>", "0x1f is hex"))
+  # the library folder of the version that runs, as given and as the system and print()
+  # write it, also where it is in the temporary folder
+  lib <- normalizePath(withr::local_tempdir("lib-"), winslash = "/")
+  dir.create(file.path(lib, "pkg"))
+  native <- normalizePath(file.path(lib, "pkg"))
+  expect_equal(e$mask_volatile(c(file.path(lib, "pkg", "x.csv"), native, capture.output(print(native))), c(a, lib = lib)),
+               c("<library>/pkg/x.csv", "<library>/pkg", '[1] "<library>/pkg"'))
   # addresses as packages print them (data.table::address(), tracemem()) and bare
   # tempfile() names (dir(tempdir()))
   expect_equal(e$mask_volatile(c('[1] "0x55741db108e8"', "tracemem[0x5574220ca908 -> 0x55741f5234b8]: f",

@@ -69,9 +69,10 @@
 #'
 #' Paths and memory addresses change from run to run: in what a step prints, warns
 #' or returns as text, the session's temporary folder is written `<tempdir>`, the
-#' run's folder `<run>`, a temporary file name (as [tempfile()] makes, also bare, as
-#' `dir(tempdir())` lists it) `<tempfile>`, and an address (a formula's
-#' `<environment: 0x55e7ad2f3268>`, or `0x` and 8 to 16 hex digits as
+#' run's folder `<run>`, the library the version is installed in (its own, as
+#' [system.file()] shows it) `<library>`, a temporary file name (as [tempfile()]
+#' makes, also bare, as `dir(tempdir())` lists it) `<tempfile>`, and an address (a
+#' formula's `<environment: 0x55e7ad2f3268>`, or `0x` and 8 to 16 hex digits as
 #' `tracemem()` and data.table's `address()` show them) `0x<address>`, so a step that
 #' shows one still compares. A [system.time()] or [proc.time()] result a step shows as
 #' its value, or keeps in a variable, is left out of its printed output and numbers:

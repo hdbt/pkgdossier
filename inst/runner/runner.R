@@ -382,13 +382,15 @@ capture_step <- function(st, env, plotdir, stem, a) {
 # Memory addresses as R prints them (`<environment: 0x55e7ad2f3268>` for a formula's
 # environment, `<bytecode: 0x...>`, `<pointer: 0x...>`) and as packages show them
 # (data.table's address(), tracemem()'s `<0x...>`: a 0x followed by 8 to 16 hex
-# digits) become 0x<address>; then the session's temporary folder becomes <tempdir>
-# and the run's folder <run>, in every spelling a path can take in output (as given,
-# normalized, with backslashes, with the doubled backslashes print() shows); a file
-# name in the temporary folder with a run of hex digits, as tempfile() makes, becomes
-# <tempfile>, keeping its extension, as does a bare name of tempfile()'s default
-# form (`file` and 8 or more hex digits, as dir(tempdir()) lists them). The padding
-# between values on a masked line is reduced to one space.
+# digits) become 0x<address>; then the session's temporary folder becomes <tempdir>,
+# the run's folder <run> and the library this version of the package is installed in
+# <library> (each version has its own, so system.file() would differ between them), in
+# every spelling a path can take in output (as given, normalized, with backslashes,
+# with the doubled backslashes print() shows); a file name in the temporary folder with
+# a run of hex digits, as tempfile() makes, becomes <tempfile>, keeping its extension,
+# as does a bare name of tempfile()'s default form (`file` and 8 or more hex digits, as
+# dir(tempdir()) lists them). The padding between values on a masked line is reduced to
+# one space.
 mask_volatile <- function(x, a) {
   if (!length(x) || !is.character(x)) return(x)
   x <- utf8_safe(x)
@@ -401,14 +403,16 @@ mask_volatile <- function(x, a) {
     unique(c(v, gsub("\\", "\\\\", v, fixed = TRUE)))
   }
   run <- if (is.null(a$out)) character() else spellings(a$out)
+  lib <- if (is.null(a$lib)) character() else spellings(a$lib)
   tmp <- unique(c(spellings(tempdir()), if (!is.null(a$host_tempdir)) spellings(a$host_tempdir)))
-  roots <- c(stats::setNames(run, rep("<run>", length(run))), stats::setNames(tmp, rep("<tempdir>", length(tmp))))
+  roots <- c(stats::setNames(run, rep("<run>", length(run))), stats::setNames(lib, rep("<library>", length(lib))),
+             stats::setNames(tmp, rep("<tempdir>", length(tmp))))
   roots <- roots[nzchar(roots)]
   roots <- roots[order(-nchar(roots))]
   for (i in seq_along(roots)) x <- gsub(roots[[i]], names(roots)[i], x, fixed = TRUE)
   # the separator after a masked folder is written "/", so a masked path reads the same
   # on Windows (where tempfile() joins with a backslash) as elsewhere
-  x <- gsub("(<tempdir>|<run>)\\\\+", "\\1/", x, perl = TRUE)
+  x <- gsub("(<tempdir>|<run>|<library>)\\\\+", "\\1/", x, perl = TRUE)
   x <- gsub("(<tempdir>[/\\\\]+)[^/\\\\\\s'\"]*?[0-9a-f]{6,}", "\\1<tempfile>", x, perl = TRUE)
   x <- gsub("(?<![A-Za-z0-9_.])file[0-9a-f]{8,}(?![A-Za-z0-9_])", "<tempfile>", x, perl = TRUE)
   # print() pads columns to the longest value, whose length a masked one no longer

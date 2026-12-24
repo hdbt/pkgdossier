@@ -57,7 +57,11 @@
 #' of a table, the dimensions of a matrix) and its names too, and `detail` says which
 #' changed: a result that got shorter is one `value_moved`, `length 5` to `length 3`,
 #' not one for each element it lost. Elements and rows are matched by name where they
-#' have names, so their order is not compared. Not told apart are whole numbers stored
+#' have names, so their order is not compared, and else by their place. The text of a
+#' vector or table that got longer or shorter is matched in order instead, so that an
+#' element put in at the start does not count as a change of every other: only text that
+#' was replaced is reported beside the new size, by its place in the baseline, and the
+#' report lists the elements only one version has. Not told apart are whole numbers stored
 #' as integers or as doubles, and strings of more than 120 characters. Time differences
 #' are compared by class and size only, since most say how long something took, and the
 #' time or date of the run itself (`Sys.time()`, `Sys.Date()`) is no difference.
@@ -431,12 +435,13 @@ compare_step <- function(x, x2, y, y2, opts) {
     rec$printed_same <- identical(x$printed, y$printed)
   }
   if (!is.null(x$values) && !is.null(y$values)) {
-    rec$values <- moved_values(list(x$values, x2$values), list(y$values, y2$values), quiet("values"), opts$tol)
     # (runs made before shapes were recorded have none)
-    if (!is.null(x$shapes) && !is.null(y$shapes)) {
-      rec$values$shape_changed <- shape_diff(x$shapes, y$shapes, quiet("shapes"),
-                                             c(setdiff(x$struct, y$struct), setdiff(y$struct, x$struct)))
-    }
+    has_shapes <- !is.null(x$shapes) && !is.null(y$shapes)
+    shape_changed <- if (has_shapes) shape_diff(x$shapes, y$shapes, quiet("shapes"),
+                                                c(setdiff(x$struct, y$struct), setdiff(y$struct, x$struct)))
+    rec$values <- moved_values(list(x$values, x2$values), list(y$values, y2$values), lapply(noise, `[[`, "values"),
+                               opts$tol, resized_objects(shape_changed, x$shapes, y$shapes))
+    if (has_shapes) rec$values$shape_changed <- shape_changed
   }
   if (!is.null(x$struct) && !is.null(y$struct)) {
     rec$struct <- list(only_base = setdiff(setdiff(x$struct, y$struct), quiet("elements")),
@@ -705,8 +710,12 @@ run_noise <- function(r1, r2, opts) {
     out[[paste0("n_", stream)]] <- lines$n
     at[[stream]] <- lines$at
   }
-  out$value_runs <- c(s$values$changed, s$values$text_changed) %||% list()
-  out$values <- unique(c(paths(out$value_runs), paths(s$values$only_base), paths(s$values$only_cand)))
+  if (!is.null(r1$values) && !is.null(r2$values)) {
+    # place by place, whatever the length: where the runs differ is what is left out
+    v <- value_diff(r1$values, r2$values, opts$tol)
+    out$value_runs <- c(v$changed, v$text_changed)
+    out$values <- unique(c(paths(out$value_runs), paths(v$only_base), paths(v$only_cand)))
+  }
   out$shapes <- paths(s$values$shape_changed)
   out$elements <- of(c("field_removed", "field_added"))
   new <- of("warning_new", "cand")
@@ -1219,15 +1228,81 @@ names_text <- function(x, all, max = 5L) {
          if (length(x) > max) sprintf(" and %d more", length(x) - max) else "")
 }
 
+# The objects whose size shape_diff() reports changed (`rows`) and whose elements have no
+# names to be matched by: vectors (`vectors`) and tables (`tables`, whose rows can still
+# be keyed by a column; text_in_order() sees that from their paths).
+resized_objects <- function(rows, a, b) {
+  size <- Filter(function(r) r[[4]] == "size", rows %||% list())
+  path <- vapply(size, `[[`, "", 1L)
+  is_table <- grepl(" rows?$", vapply(size, `[[`, "", 2L)) & grepl(" rows?$", vapply(size, `[[`, "", 3L))
+  named <- c(a$path[lengths(a$keys) > 0L], b$path[lengths(b$keys) > 0L])
+  list(vectors = setdiff(path[!is_table], named), tables = path[is_table])
+}
+
+# The text of the vectors and table columns in `resized` (from resized_objects()) matched
+# in order, as the lines of the console output are, and not place by place: one element
+# put in at the start would change every place after it, and the size says that already.
+# Returns, as value_diff() does, the text that was replaced (`text_changed`, by its place
+# in `va`) and what only one side has (`only_base`, `only_cand`, by its own place), without
+# the paths in `noise`, and the paths of all the elements it matched (`base`, `cand`).
+text_in_order <- function(va, vb, resized, noise) {
+  out <- list(base = character(), cand = character(), text_changed = list(), only_base = list(), only_cand = list())
+  if (!length(unlist(resized))) return(out)
+  # (a step's value has no name: its elements are `[3]`, its columns' `col[3]`)
+  columns_of <- sub("^\\(value\\)\\$$", "", sprintf("%s$", resized$tables))
+  # the elements numbered by place, by the object they are in (`x[3]` is in `x`)
+  by_object <- function(v) {
+    k <- grep("\\[[0-9]+\\]$", v$path)
+    obj <- sub("\\[[0-9]+\\]$", "", v$path[k])
+    split(k, ifelse(nzchar(obj), obj, "(value)"))
+  }
+  in_a <- by_object(va)
+  in_b <- by_object(vb)
+  for (obj in intersect(names(in_a), names(in_b))) {
+    if (!obj %in% resized$vectors && !any(startsWith(obj, columns_of))) next
+    a <- va[in_a[[obj]], ]
+    b <- vb[in_b[[obj]], ]
+    by_place <- function(v) identical(v$path, sprintf("%s[%d]", if (obj == "(value)") "" else obj, seq_len(nrow(v))))
+    if (!all(is.na(c(a$value, b$value))) || !by_place(a) || !by_place(b) || nrow(a) == nrow(b)) next
+    # (as codes, so that NA is a text like any other)
+    texts <- unique(c(a$text, b$text))
+    code <- function(v) as.character(match(v$text, texts))
+    op <- vapply(line_diff(code(a), code(b)), `[[`, "", 1L)
+    i <- cumsum(op != "+")
+    j <- cumsum(op != "-")
+    quiet <- (op != "+" & a$path[pmax(i, 1L)] %in% noise$base) | (op != "-" & b$path[pmax(j, 1L)] %in% noise$cand)
+    rows <- function(sign, make) lapply(which(op == sign & !quiet), make)
+    out$base <- c(out$base, a$path)
+    out$cand <- c(out$cand, b$path)
+    out$text_changed <- c(out$text_changed, rows("~", function(k) list(a$path[i[k]], a$text[i[k]], b$text[j[k]])))
+    out$only_base <- c(out$only_base, rows("-", function(k) list(a$path[i[k]], NA_real_, a$text[i[k]])))
+    out$only_cand <- c(out$only_cand, rows("+", function(k) list(b$path[j[k]], NA_real_, b$text[j[k]])))
+  }
+  out
+}
+
 # The numbers and short strings of a step compared between the versions. Paths that
-# differ between the two runs of a version (`noisy`) are left out and counted. With two
-# runs per version, a number or string counts as moved only when it moved between every
-# run of the baseline and every run of the candidate, as slower and faster need every
-# timing beyond the other version's; those that moved between some runs only are
-# counted (`n_some_runs`).
-moved_values <- function(base, cand, noisy, tol) {
-  keep <- function(v) if (is.null(v)) NULL else v[!v$path %in% noisy, , drop = FALSE]
-  out <- value_diff(keep(base[[1]]), keep(cand[[1]]), tol)
+# differ between the two runs of a version (`noise`, by version) are left out and
+# counted. With two runs per version, a number or string counts as moved only when it
+# moved between every run of the baseline and every run of the candidate, as slower and
+# faster need every timing beyond the other version's; those that moved between some runs
+# only are counted (`n_some_runs`). The text of the objects in `resized` is matched in
+# order (text_in_order()).
+moved_values <- function(base, cand, noise, tol, resized = list()) {
+  noisy <- unique(unlist(noise))
+  compare <- function(va, vb) {
+    text <- text_in_order(va, vb, resized, noise)
+    keep <- function(v, matched) v[!v$path %in% c(noisy, matched), , drop = FALSE]
+    d <- value_diff(keep(va, text$base), keep(vb, text$cand), tol)
+    if (!length(text$base)) return(d)
+    paths <- unique(c(va$path, vb$path))
+    for (part in c("text_changed", "only_base", "only_cand")) {
+      rows <- c(d[[part]], text[[part]])
+      d[[part]] <- rows[order(match(vapply(rows, `[[`, "", 1L), paths))]
+    }
+    d
+  }
+  out <- compare(base[[1]], cand[[1]])
   if (length(noisy)) out$n_unstable <- length(noisy)
   moved <- function(v) vapply(c(v$changed, v$text_changed), function(r) as.character(r[[1]]), "")
   # nothing moved between the first runs: the other pairs of runs cannot add a change
@@ -1235,8 +1310,7 @@ moved_values <- function(base, cand, noisy, tol) {
   pairs <- list(list(base[[2]], cand[[2]]), list(base[[1]], cand[[2]]), list(base[[2]], cand[[1]]))
   pairs <- Filter(function(p) !is.null(p[[1]]) && !is.null(p[[2]]), pairs)
   if (!length(pairs)) return(out)
-  everywhere <- Reduce(intersect, lapply(pairs, function(p) moved(value_diff(keep(p[[1]]), keep(p[[2]]), tol))),
-                       moved(out))
+  everywhere <- Reduce(intersect, lapply(pairs, function(p) moved(compare(p[[1]], p[[2]]))), moved(out))
   some <- setdiff(moved(out), everywhere)
   if (length(some)) {
     within <- function(rows) Filter(function(r) r[[1]] %in% everywhere, rows)

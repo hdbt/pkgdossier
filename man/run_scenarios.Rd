@@ -123,9 +123,10 @@ loaded after its scenario without those options, and can fail in later scenarios
 
 Paths and memory addresses change from run to run: in what a step prints, warns
 or returns as text, the session's temporary folder is written \verb{<tempdir>}, the
-run's folder \verb{<run>}, a temporary file name (as \code{\link[=tempfile]{tempfile()}} makes, also bare, as
-\code{dir(tempdir())} lists it) \verb{<tempfile>}, and an address (a formula's
-\verb{<environment: 0x55e7ad2f3268>}, or \verb{0x} and 8 to 16 hex digits as
+run's folder \verb{<run>}, the library the version is installed in (its own, as
+\code{\link[=system.file]{system.file()}} shows it) \verb{<library>}, a temporary file name (as \code{\link[=tempfile]{tempfile()}}
+makes, also bare, as \code{dir(tempdir())} lists it) \verb{<tempfile>}, and an address (a
+formula's \verb{<environment: 0x55e7ad2f3268>}, or \verb{0x} and 8 to 16 hex digits as
 \code{tracemem()} and data.table's \code{address()} show them) \verb{0x<address>}, so a step that
 shows one still compares. A \code{\link[=system.time]{system.time()}} or \code{\link[=proc.time]{proc.time()}} result a step shows as
 its value, or keeps in a variable, is left out of its printed output and numbers:
