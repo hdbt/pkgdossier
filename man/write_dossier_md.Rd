@@ -32,6 +32,12 @@ its own comment.
 The template \code{system.file("github", "pkgdossier.yaml", package = "pkgdossier")}
 is a GitHub Actions workflow that runs a dossier on each pull request and posts
 this summary as a comment.
+
+What a package prints, names or writes in its NEWS does not act in the comment.
+Values, paths and function names are written as code, which GitHub leaves alone,
+and so is each word of a NEWS bullet or a message that would notify a person
+(\verb{@name}), reference an issue (\verb{#12}, or its address) or be taken for HTML. Links
+in the bullets of a \code{NEWS.md} are replaced by their text.
 }
 \examples{
 cmp <- example_comparison()

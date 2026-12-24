@@ -26,12 +26,24 @@ permissions:
   contents: read
   pull-requests: write
 
+# A new push stops the run of the one before it, which could otherwise end later and
+# put its older results in the comment.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   dossier:
     runs-on: ubuntu-latest
     env:
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      # A runner of your own may still have these from its last run, and the steps that
+      # follow a failed one would take them for this run's.
+      - name: Remove the results of an earlier run
+        shell: bash
+        run: rm -rf dossier.md dossier-page
+
       - uses: actions/checkout@v4
         with:
           path: candidate
@@ -73,24 +85,43 @@ jobs:
 
       # The summary replaces the comment an earlier run posted, if any: the latest by
       # github-actions[bot] that starts with the marker write_dossier_md() writes.
-      # Comments that other workflows post as the same bot are left alone.
+      # Comments that other workflows post as the same bot are left alone. The step also
+      # runs after a failed one: a comment left as it is would show the results of an
+      # earlier push as if they were this one's.
       - name: Comment on the pull request
-        if: github.event.pull_request.head.repo.full_name == github.repository
+        if: ${{ !cancelled() && github.event.pull_request.head.repo.full_name == github.repository }}
         shell: bash   # with pipefail: a failed lookup stops the step before it posts
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          COMMIT: ${{ github.event.pull_request.head.sha }}
         run: |
-          id=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[]
+          # the comment's id, and the run that wrote it (0 when it does not say)
+          found=$(gh api --paginate "repos/$REPO/issues/$PR/comments" --jq '.[]
                  | select(.user.login == "github-actions[bot]")
                  | select(.body | startswith("<!-- pkgdossier -->"))
-                 | .id' | tail -n 1)
+                 | "\(.id) \([.body | scan("<!-- run ([0-9]+) -->")[0]] | last // 0)"' | tail -n 1)
+          read -r id run <<< "$found"
+          if [ -f dossier.md ]; then
+            # the heading, the second line, names the commit the results are for
+            sed "2s/\$/ (commit $COMMIT)/" dossier.md > comment.md
+          elif [ -n "$id" ] && [ "$run" -lt "$GITHUB_RUN_ID" ]; then
+            log="$GITHUB_SERVER_URL/$REPO/actions/runs/$GITHUB_RUN_ID"
+            printf '%s\n' '<!-- pkgdossier -->' \
+              "### pkgdossier: no results for commit $COMMIT" '' \
+              "The run failed before it had a summary; [its log]($log) says why." > comment.md
+          else
+            # There is no comment to correct, or it is by this run, which was started
+            # again, or by the run of a later push.
+            exit 0
+          fi
+          echo "<!-- run $GITHUB_RUN_ID -->" >> comment.md
           if [ -n "$id" ]; then
             gh api --method PATCH "repos/$REPO/issues/comments/$id" \
-              --field body=@dossier.md --jq .html_url
+              --field body=@comment.md --jq .html_url
           else
-            gh pr comment "$PR" --repo "$REPO" --body-file dossier.md
+            gh pr comment "$PR" --repo "$REPO" --body-file comment.md
           fi
 
       # Last, so the report and the comment are there either way: fail the check when

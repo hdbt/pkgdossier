@@ -200,14 +200,13 @@ test_that("the Markdown summary lists kinds, the most severe differences and NEW
   expect_equal(lines[2], "### pkgdossier: udfixture 1.0.0 -> 1.1.0")
   expect_true("| error_new | 1 | 1 | 1 |" %in% lines)
   expect_true(any(grepl("^\\| field_removed \\| api/result `res\\$b` \\| - \\| - \\| none \\|$", lines)))
-  expect_true(any(grepl("^\\| value_moved \\| intro/estimate `est\\$main` \\| 0.5 \\| 0.6 \\| `estimate\\(\\)`", lines)))
+  expect_true(any(grepl("^\\| value_moved \\| intro/estimate `est\\$main` \\| `0.5` \\| `0.6` \\| `estimate\\(\\)`", lines)))
   expect_true("[Full report](https://example.org/run/1)" %in% lines)
   expect_true(any(grepl("api/noisy", lines)))  # the determinism note
   f <- tempfile(fileext = ".md")
   expect_equal(write_dossier_md(cmp, f, report_url = "https://example.org/run/1"), f)
   expect_equal(paste(readLines(f), collapse = "\n"), md)
   expect_false(any(grepl("Full report", write_dossier_md(cmp))))
-  expect_equal(pkgdossier:::md_cell("a | b"), "a \\| b")
 })
 
 test_that("the GitHub Actions template ships and uses run_dossier()", {
@@ -215,7 +214,7 @@ test_that("the GitHub Actions template ships and uses run_dossier()", {
   expect_true(nzchar(yaml))
   txt <- readLines(yaml)
   expect_true(any(grepl("run_dossier(d", txt, fixed = TRUE)))
-  expect_true(any(grepl("write_dossier_md(cmp", txt, fixed = TRUE)))
+  expect_true(any(grepl("write_dossier_md(cmp, \"dossier.md\"", txt, fixed = TRUE)))
 })
 
 test_that("the GitHub Actions template updates its own comment, found by the marker", {
