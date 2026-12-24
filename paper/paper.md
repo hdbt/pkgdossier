@@ -79,19 +79,20 @@ only what nobody has read yet.
 # Example
 
 `pkgdossier` was run on three CRAN upgrades, each with the baseline's vignettes and
-help-page examples as scenarios. For jsonlite 1.8.8 to 2.0.0 [@jsonlite], the 67
-steps showed no difference, while the coverage report noted that six of the eight
-NEWS entries match no step: changes the scenarios do not exercise. For lme4 2.0-1 to 2.1-0
-[@lme4] (555 steps, six minutes), the 160 differences include a likelihood-ratio
-p-value in the `glmer` example that moves from 0.002152404 to 0.002153053, matched to
-the NEWS entry stating that `glmer()` now refreshes its working weights before
-computing the Laplace approximation. For MAIHDA 0.2.1 to 0.3.0, an implementation of
-multilevel analysis of individual heterogeneity and discriminatory accuracy
-[@evans2018; @merlo2018] (245 steps, five minutes), 1,764 differences group into 445
-distinct changes; among them, the proportional change in variance moves from 0.77 to
-0.60 in four steps, each matched first to the NEWS entry on REML-type variances. Each
-run also changed `pkgdossier` itself: these packages exposed noise sources and gaps
-that a bundled test package with planted differences did not.
+help-page examples as scenarios, on Linux with R 4.6.2 and two runs at a time. For
+jsonlite 1.8.8 to 2.0.0 [@jsonlite], the 67 steps showed no difference, while the
+coverage report noted that six of the eight NEWS entries match no step: changes the
+scenarios do not exercise. For lme4 2.0-1 to 2.1-0 [@lme4] (555 steps, about three
+minutes), the 169 differences include a likelihood-ratio p-value in the `glmer` example
+that moves from 0.002152404 to 0.002153053, matched to the NEWS entry stating that
+`glmer()` now refreshes its working weights before computing the Laplace approximation.
+For MAIHDA 0.2.1 to 0.3.0, an implementation of multilevel analysis of individual
+heterogeneity and discriminatory accuracy [@evans2018; @merlo2018] (245 steps, about two
+minutes), 1,746 differences group into 430 distinct changes; among them, the
+proportional change in variance moves from 0.77 to 0.60 in eight steps, six of them
+matched first to the NEWS entry on REML-type variances. Each run also changed
+`pkgdossier` itself: these packages exposed noise sources and gaps that a bundled test
+package with planted differences did not.
 
 # Acknowledgements
 
