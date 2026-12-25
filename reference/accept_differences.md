@@ -43,9 +43,13 @@ accept_differences(x, path, reason = NA_character_)
 A rule has the columns `kind`, `scenario`, `step`, `path`, `cand` and
 `reason`. A difference is accepted when it matches every one of the
 first five; an empty field or `*` matches anything, and `*` and `?` work
-as wildcards inside a field (`step = "fit_*"`). The candidate's side
-(`cand`) is part of the rule, so a number accepted at its new value
-shows up again if it moves further; set it to `*` to accept any value.
+as wildcards inside a field (`step = "fit_*"`), also when they come from
+the accepted text. The candidate's side (`cand`) is part of the rule, so
+a number accepted at its new value shows up again if it moves further;
+set it to `*` to accept any value. In the file, a carriage return
+(progress bars print it) is written as `<U+000D>`, because
+[`read.csv()`](https://rdrr.io/r/utils/read.table.html) reads it as a
+newline.
 
 ## Examples
 

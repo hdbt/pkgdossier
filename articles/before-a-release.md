@@ -305,7 +305,7 @@ cmp
 #> 
 #> 2 difference(s) in udfixture's own DESCRIPTION fields (Version, Packaged, ...), as an example printing sessionInfo() shows them, are not listed.
 #> 
-#> 7 difference(s) accepted by 7 rule(s) in /tmp/Rtmpl18hNQ/accepted.csv; not counted above.
+#> 7 difference(s) accepted by 7 rule(s) in /tmp/Rtmp55vAGx/accepted.csv; not counted above.
 #> 
 #> Coverage: the scenarios use 17 of 18 exported functions. Not used: new_helper.
 #> 

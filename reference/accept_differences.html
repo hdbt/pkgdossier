@@ -89,9 +89,11 @@ file of rules; pass that file to <code><a href="compare_runs.html">compare_runs(
     <p>A rule has the columns <code>kind</code>, <code>scenario</code>, <code>step</code>, <code>path</code>, <code>cand</code> and <code>reason</code>. A
 difference is accepted when it matches every one of the first five; an empty
 field or <code>*</code> matches anything, and <code>*</code> and <code>?</code> work as wildcards inside a field
-(<code>step = "fit_*"</code>). The candidate's side (<code>cand</code>) is part of the rule, so a number
-accepted at its new value shows up again if it moves further; set it to <code>*</code> to
-accept any value.</p>
+(<code>step = "fit_*"</code>), also when they come from the accepted text. The candidate's side
+(<code>cand</code>) is part of the rule, so a number accepted at its new value shows up again if
+it moves further; set it to <code>*</code> to accept any value. In the file, a carriage return
+(progress bars print it) is written as <code>&lt;U+000D&gt;</code>, because <code><a href="https://rdrr.io/r/utils/read.table.html" class="external-link">read.csv()</a></code> reads it as a
+newline.</p>
     </div>
 
     <div class="section level2">
