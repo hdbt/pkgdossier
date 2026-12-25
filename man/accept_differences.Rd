@@ -28,9 +28,11 @@ file of rules; pass that file to \code{\link[=compare_runs]{compare_runs()}} (or
 A rule has the columns \code{kind}, \code{scenario}, \code{step}, \code{path}, \code{cand} and \code{reason}. A
 difference is accepted when it matches every one of the first five; an empty
 field or \code{*} matches anything, and \code{*} and \verb{?} work as wildcards inside a field
-(\code{step = "fit_*"}). The candidate's side (\code{cand}) is part of the rule, so a number
-accepted at its new value shows up again if it moves further; set it to \code{*} to
-accept any value.
+(\code{step = "fit_*"}), also when they come from the accepted text. The candidate's side
+(\code{cand}) is part of the rule, so a number accepted at its new value shows up again if
+it moves further; set it to \code{*} to accept any value. In the file, a carriage return
+(progress bars print it) is written as \verb{<U+000D>}, because \code{read.csv()} reads it as a
+newline.
 }
 \examples{
 cmp <- example_comparison()

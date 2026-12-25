@@ -28,6 +28,14 @@
   "variable names are limited to 10000 bytes". A progress bar that only one of the
   versions shows could be enough, as all its states are one line.
 
+* Differences in progress bars and in very long text can now be accepted. The rule that
+  `accept_differences()` wrote for text with a carriage return never matched, because
+  `read.csv()` reads that character as a newline; it is now written as `<U+000D>`. Accept
+  such a difference once more: its old rule matches nothing and can be deleted. A rule
+  for text of more than some 2,500 characters, such as a long error message, stopped the
+  next comparison with "invalid regular expression". A `?` in a rule stands for one
+  character on Windows too, where an emoji took two.
+
 * A step that assigns a name anew is no longer matched to the NEWS bullets of the
   functions that made the name's old value: after `x <- f()`, the step `x <- g()` was
   said to use `f()` as well, so a bullet about `f()` cleared `no_news` for a new error
