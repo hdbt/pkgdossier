@@ -1337,14 +1337,17 @@ struct_paths <- function(x, path, skip, depth = 0L) {
     p[!nzchar(p)] <- "(no name)"  # (of a table that is shown: a rule with an empty path would match any)
     return(p)
   }
+  # whether R finds an element by its name: not by one that is not valid UTF-8, nor by one with
+  # R's mark "bytes" (at which identical() stops in R 4.1)
+  finds <- function(i) is.character(raw) && Encoding(raw[i]) != "bytes" && identical(nms[i], raw[i])
   out <- character()
   for (i in which(!is.na(nms) & nzchar(nms) & !duplicated(nms))) {
     p <- join(nms[i])
     # by its name, or by its place where that is no name R finds. A class can have methods
     # by which it has more names than elements. (Passed on, not kept in a variable: it can be
     # an argument without a default, as in formals())
-    out <- c(out, p, struct_paths(tryCatch(if (identical(nms[i], raw[i])) x[[raw[i]]] else x[[i]],
-                                           error = function(e) NULL), p, skip, depth + 1L))
+    out <- c(out, p, struct_paths(tryCatch(if (finds(i)) x[[raw[i]]] else x[[i]], error = function(e) NULL),
+                                  p, skip, depth + 1L))
   }
   out
 }
