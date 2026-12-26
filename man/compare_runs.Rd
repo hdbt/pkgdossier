@@ -165,6 +165,14 @@ each beside a line of the other version that is compared too, not beside one lef
 out, so a version that prints fewer lines of a form whose numbers move (a timing line
 per chain, and fewer chains) has \code{output_changed}.
 
+Which lines of a changed output are named (\code{base}, \code{cand} and \code{lines} of
+\code{\link[=differences]{differences()}}) goes by what they say: two lines are the same when they differ only in
+the width of blanks, in numbers within \code{tol}, or in a number that differs from run to
+run, as a time does. Where the two runs of a version print other lines, or print them in
+another order, a line is named only as often as both of them print it beyond either run
+of the other version. Where that leaves none, as when only the order has changed, the
+changed lines not left out above are named.
+
 \strong{NEWS candidates.} The candidate's NEWS (\code{NEWS.md} or a plain-text \code{NEWS}, at
 the top level or in \verb{inst/}, or else \code{inst/NEWS.Rd} through the news database R
 builds when installing it) is read from the sections written after the baseline's

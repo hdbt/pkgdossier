@@ -6,6 +6,53 @@
   `dossier()` now drops it, so copies of the older template work too, once they install
   this version.
 
+* A rule that `accept_differences()` writes no longer accepts later changes that nobody has
+  read. Where the candidate's side does not say what changed, it accepted too much: the
+  rule for a line of output that is gone accepted any later change of that output, the one
+  for a changed line whatever changed below it, and the one for a warning that is gone, or
+  for an error that is fixed, any other in the same step, so a wrong result could go
+  unnoticed. The rule now holds every changed line, as a small diff, which
+  `differences()` has as well, in the new column `lines`; every name that an object has
+  gained or lost; and every text without a name that a text vector or a column of a table
+  has gained or lost. Of a list or a matrix without names, of what was `NULL` or numbers
+  before, and of an object over the size caps, it holds only the class and size. The rule
+  for a changed plot still accepts every later drawing.
+
+* Numbers in the rule for printed output, a numeric value or a fixed error are compared as
+  `compare_runs()` compares them: within `tol` they are the same, so that the rule fits
+  what another computer prints. A number that differs from run to run, as a time does, is
+  no part of the rule for printed output or a fixed error, but the others in its line are.
+  In the rule for a new error, or for a slower or faster step, it still is: put `*` in its
+  place in `cand` before `accept_differences()` writes the rule. (In the file, a `cand` that
+  starts with `<diff>` has to be replaced as a whole.) Moved numbers are shown and accepted
+  with more than seven digits when `tol` is below 1e-6.
+
+* An accepted unstable step is shown again when a run of the candidate starts to fail, as
+  nothing in the step is compared then.
+
+* Of changed output, `differences()` now names the lines that did change: `base` and `cand`
+  are the first of them, and `detail` counts them. The change that matters could be hidden
+  before, by a last digit that moved within `tol` in a line above, or by a number that
+  differs from run to run (`[1] 0.51`) next to a new one that does not (`[1] 4`).
+
+* A number with a decimal comma is a difference also where only its sign, its exponent or
+  the zeros after the comma changed. Such a number is compared as two, the one before the
+  comma and the one after it, so `p = 0,05` that is `p = 0,5` now, `-0,35` that is `0,35`,
+  or `2,0e-08` that is `2,0e-03`, was none.
+
+* The rules in an existing file are read more strictly as well: one for output has to
+  match each changed line, so differences whose rule said too little are shown once more.
+  So are unstable steps that were accepted while a run of either version failed and, with
+  `tol` below 1e-6, moved numbers. Some old rules do not say what was read, and still
+  accept too much: one with an empty `cand` accepts any lines of output that are gone, or
+  any text in place of one that became empty; one with an empty `path`, as a column
+  without a name gave it, accepts any column; one for a warning that is gone or an error
+  that is fixed holds `*` and accepts any; one for the changed class of a warning or an
+  error accepts the same change of another; and one for a text with a `*` or `?` in it
+  takes that for a wildcard. Delete them and accept their differences again. Files with
+  new rules need this version wherever they are used, as an earlier one does not know the
+  small diffs.
+
 * `check_differences(no_news = TRUE)`, the check of the GitHub Actions workflow
   template, no longer passes when the candidate has no NEWS file that could be read.
   Whether a bullet names a difference is then unknown (`no_news` is `NA`), and
@@ -36,11 +83,23 @@
 
 * Differences in progress bars and in very long text can now be accepted. The rule that
   `accept_differences()` wrote for text with a carriage return never matched, because
-  `read.csv()` reads that character as a newline; it is now written as `<U+000D>`. Accept
-  such a difference once more: its old rule matches nothing and can be deleted. A rule
+  `read.csv()` reads that character as a newline; it is now written as `<U+000D>`. If
+  such a difference is still shown, accept it once more and delete its old rule. A rule
   for text of more than some 2,500 characters, such as a long error message, stopped the
   next comparison with "invalid regular expression". A `?` in a rule stands for one
   character on Windows too, where an emoji took two.
+
+* The file of rules that `accept_differences()` writes is UTF-8 in every session. A
+  session in another encoding, such as R 4.1 on Windows, wrote another letter for one it
+  lacks (`limit 8` for `limit ∞`), so the rule accepted the wrong text, and other
+  computers could not read the file. Delete such a rule and accept its difference once
+  more.
+
+* A slip in the file of rules no longer accepts every difference, as a row of empty cells
+  did, which spreadsheet programs can leave behind, or a comma too many. Empty rows are
+  left out now. A rule with too many fields, a quote that is not closed, or a file in
+  UTF-16 is an error that names the file, before anything is installed or run. An emptied
+  file holds no rules; it used to be an error.
 
 * Text of any encoding in a step's result no longer stops `compare_runs()`, `print()`
   and the reports, once `run_scenarios()` has made the runs anew. It could be a warning or
@@ -64,12 +123,15 @@
   columns; only single strings were compared before. A changed class or size is found
   for objects over the size caps and of the classes in `skip_classes` too. The text of
   a vector or table that got longer or shorter is matched in order, so an element put in
-  at the start is one difference, not one for every element after it. S7
-  properties are reported as `field_removed` and `field_added`, as S4 slots are.
-  `?compare_runs` says how values are compared, under "Values". Rules for accepted
-  differences still match, but the differences newly found are not accepted yet, so
-  `check_differences(max_severity = 2)` may report them. The runner changed, so the
-  first `run_scenarios()` after upgrading makes every run again.
+  at the start is one difference, not one for every element after it. The first number of
+  a vector is compared also when it is the only one in one version. S7 properties are
+  reported as `field_removed` and `field_added`, as S4 slots are.
+  `?compare_runs` says how values are compared, under "Values". A rule that names a value
+  does not accept the differences newly found, so `check_differences(max_severity = 2)`
+  may report them. Look through the rules with `*` or nothing in their `path` or `cand`,
+  which can accept them unread.
+  The runner changed, so the first `run_scenarios()` after upgrading makes every run
+  again.
 
 * The library folder a version is installed in, as `system.file()` shows it, is written
   `<library>` in what a step prints or returns. Each version has its own, so a step that

@@ -177,10 +177,11 @@ accept_differences(differences(cmp, kind = "unstable"), rules,
                    reason = "noisy() re-seeds from the clock")
 ```
 
-A rule matches a difference by its kind, scenario, step, path and the candidate's
-value. A number accepted at 0.6 shows up again if it moves to 0.7; `*` in a field
-matches anything. The file is plain text, so the decisions and their reasons can be
-reviewed in a pull request like any other change.
+A rule matches a difference by its kind, scenario, step, path and what the candidate
+shows. A number accepted at 0.6 shows up again if it moves to 0.7, and printed output if
+any of its changed lines is another than the one you have read; `*` in a field matches
+anything. The file is plain text, so the decisions and their reasons can be reviewed in a
+pull request like any other change.
 
 Pass the file to the next run. In your folder,
 `run_dossier(accept = "dev/dossier/accepted.csv")`; nothing is rebuilt or rerun to

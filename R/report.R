@@ -68,8 +68,8 @@ write_dossier_html <- function(x, dir, notes = NULL) {
 #'   load, the determinism check, the comparison's tolerances, and `news` (the NEWS
 #'   file read, a note, and the bullets after the baseline's version);
 #' * `differences`: one record per labelled difference, with the columns of
-#'   [differences()]; `differences_grouped`: one record per distinct change, as
-#'   `differences(group = TRUE)`;
+#'   [differences()], and `differences_grouped`: one record per distinct change, as
+#'   `differences(group = TRUE)`, both without `lines`;
 #' * `scenarios`: per scenario its `id`, `title`, `source`, `notes`, `not_run` chunks
 #'   and `steps`. Each step holds `status`, `kinds`, the code, both versions' errors
 #'   (`error`, `error_class`), `warnings`, console `transcript`, line diffs
@@ -174,8 +174,9 @@ dossier_data <- function(x, plot_path) {
       f
     })
   }
+  no_lines <- function(d) d[setdiff(names(d), "lines")]  # the steps have the line diffs of their output
   list(schema = "pkgdossier", schema_version = "0.3.0", meta = meta,
-       differences = x$differences, differences_grouped = group_differences(x$differences),
+       differences = no_lines(x$differences), differences_grouped = no_lines(group_differences(x$differences)),
        scenarios = scen)
 }
 

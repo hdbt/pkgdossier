@@ -42,18 +42,31 @@ candidate bullet.}
 occurrence: rows of the same kind with the same \code{base} and \code{cand} and the same
 path below the object (\verb{*$summary$se} for both \code{m1$summary$se} and
 \code{m2$summary$se}) are one change, with columns \code{n} (occurrences), \code{steps}
-(number of steps) and \code{where} (the first few \code{scenario/step}). A new field in a
-model object, found in every step that holds such an object, is then one row.}
+(number of steps) and \code{where} (the first few \code{scenario/step}); \code{scenario}, \code{step}
+and \code{lines} are those of the first occurrence. A new field in a model object, found
+in every step that holds such an object, is then one row.}
 }
 \value{
 A data frame with one row per difference, most severe first: \code{scenario},
 \code{step}, \code{label}, \code{kind}, \code{severity}, \code{path} (where in the step: an element path,
 \code{"printed"}, \code{"console"}, \code{"warning"}, \code{"error"}, \code{"plot"} or \code{"time"}), \code{base}
-and \code{cand} (the two sides, as text), \code{rel_change} (for numbers and timings),
-\code{detail}, \code{news} (the candidate NEWS bullets for the step, one per line, or \code{NA})
-\code{no_news} (\code{TRUE} when there are none; \code{NA} when the candidate has no NEWS file
-that could be read), and \code{accepted} and \code{accepted_reason} (see
+and \code{cand} (the two sides, as text; of changed output, the first changed line),
+\code{rel_change} (for numbers and timings), \code{detail}, \code{lines} (the whole change where
+\code{cand} does not say what it is), \code{news} (the candidate NEWS bullets for the step, one
+per line, or \code{NA}), \code{no_news} (\code{TRUE} when there are none; \code{NA} when the candidate has
+no NEWS file that could be read), and \code{accepted} and \code{accepted_reason} (see
 \code{\link[=accept_differences]{accept_differences()}}).
+
+\code{lines} has \code{-} before what only the baseline has and \code{+} before what only the
+candidate has. Of changed output, these are all lines that changed, but for those that
+differ only in the width of blanks or in numbers within the \code{tol} of \code{\link[=compare_runs]{compare_runs()}},
+with \verb{<number>} for a number that differs from run to run. Of an object whose class,
+size or names changed, they are these and the names that are gone or new, or, of a text
+vector or a column of a table without names, the texts (of a list or a matrix without
+names, only its size). Such a text can have many lines: \code{print()} cuts it short, and a
+Markdown table, as \code{knitr::kable()} makes one, is better made without it and \code{news}.
+\code{\link[=as.data.frame]{as.data.frame()}} makes a plain data frame of the table, to use where pkgdossier is not
+installed.
 }
 \description{
 The labelled differences of a comparison
@@ -62,4 +75,6 @@ The labelled differences of a comparison
 cmp <- example_comparison()
 differences(cmp, kind = c("error_new", "field_removed"))
 differences(cmp, max_severity = 2)
+# every changed line of a step's output
+cat(differences(cmp, kind = "output_changed")$lines[1])
 }

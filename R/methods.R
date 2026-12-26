@@ -11,8 +11,9 @@
 #'   occurrence: rows of the same kind with the same `base` and `cand` and the same
 #'   path below the object (`*$summary$se` for both `m1$summary$se` and
 #'   `m2$summary$se`) are one change, with columns `n` (occurrences), `steps`
-#'   (number of steps) and `where` (the first few `scenario/step`). A new field in a
-#'   model object, found in every step that holds such an object, is then one row.
+#'   (number of steps) and `where` (the first few `scenario/step`); `scenario`, `step`
+#'   and `lines` are those of the first occurrence. A new field in a model object, found
+#'   in every step that holds such an object, is then one row.
 #' @param no_news `TRUE` keeps only differences in steps that no NEWS bullet names
 #'   (see "NEWS candidates" in [compare_runs()]), which is all of them when the
 #'   candidate has no NEWS file that could be read; `FALSE` keeps only those with a
@@ -22,15 +23,29 @@
 #' @return A data frame with one row per difference, most severe first: `scenario`,
 #'   `step`, `label`, `kind`, `severity`, `path` (where in the step: an element path,
 #'   `"printed"`, `"console"`, `"warning"`, `"error"`, `"plot"` or `"time"`), `base`
-#'   and `cand` (the two sides, as text), `rel_change` (for numbers and timings),
-#'   `detail`, `news` (the candidate NEWS bullets for the step, one per line, or `NA`)
-#'   `no_news` (`TRUE` when there are none; `NA` when the candidate has no NEWS file
-#'   that could be read), and `accepted` and `accepted_reason` (see
+#'   and `cand` (the two sides, as text; of changed output, the first changed line),
+#'   `rel_change` (for numbers and timings), `detail`, `lines` (the whole change where
+#'   `cand` does not say what it is), `news` (the candidate NEWS bullets for the step, one
+#'   per line, or `NA`), `no_news` (`TRUE` when there are none; `NA` when the candidate has
+#'   no NEWS file that could be read), and `accepted` and `accepted_reason` (see
 #'   [accept_differences()]).
+#'
+#'   `lines` has `-` before what only the baseline has and `+` before what only the
+#'   candidate has. Of changed output, these are all lines that changed, but for those that
+#'   differ only in the width of blanks or in numbers within the `tol` of [compare_runs()],
+#'   with `<number>` for a number that differs from run to run. Of an object whose class,
+#'   size or names changed, they are these and the names that are gone or new, or, of a text
+#'   vector or a column of a table without names, the texts (of a list or a matrix without
+#'   names, only its size). Such a text can have many lines: `print()` cuts it short, and a
+#'   Markdown table, as `knitr::kable()` makes one, is better made without it and `news`.
+#'   [as.data.frame()] makes a plain data frame of the table, to use where pkgdossier is not
+#'   installed.
 #' @examples
 #' cmp <- example_comparison()
 #' differences(cmp, kind = c("error_new", "field_removed"))
 #' differences(cmp, max_severity = 2)
+#' # every changed line of a step's output
+#' cat(differences(cmp, kind = "output_changed")$lines[1])
 #' @export
 differences <- function(x, ...) UseMethod("differences")
 
@@ -64,19 +79,35 @@ differences.pkgdossier_comparison <- function(x, kind = NULL, scenario = NULL,
   if (!is.null(scenario)) out <- out[out$scenario %in% scenario, , drop = FALSE]
   if (!is.null(max_severity)) out <- out[out$severity <= max_severity, , drop = FALSE]
   rownames(out) <- NULL
-  if (isTRUE(group)) group_differences(out) else out
+  if (isTRUE(group)) out <- group_differences(out)
+  class(out) <- c("pkgdossier_differences", "data.frame")
+  out
 }
+
+# A data frame, but for `lines`: a column is as wide as its longest text, here a whole diff.
+#' @export
+print.pkgdossier_differences <- function(x, ...) {
+  shown <- x
+  lines <- x[["lines"]]  # (not `$`, which would take a column `lines_n` for it)
+  if (!is.null(lines)) shown[["lines"]] <- ifelse(is.na(lines), NA, trim(lines))
+  print.data.frame(shown, ...)
+  invisible(x)
+}
+
+# S4 generics, as those that write a table to a database, know it as a data frame by this.
+setOldClass(c("pkgdossier_differences", "data.frame"))
 
 # One row per distinct change: same kind, base and cand, and, for changes inside
 # objects, the same path below the object's name.
 group_differences <- function(d) {
   cols <- data.frame(kind = character(), severity = integer(), path = character(), base = character(),
-                     cand = character(), rel_change = numeric(), detail = character(), n = integer(),
-                     steps = integer(), where = character(), scenario = character(), step = character(),
+                     cand = character(), rel_change = numeric(), detail = character(), lines = character(),
+                     n = integer(), steps = integer(), where = character(), scenario = character(), step = character(),
                      label = character(), news = character(), no_news = logical(), accepted = logical(),
                      stringsAsFactors = FALSE)
   if (!nrow(d)) return(cols)
   pattern <- change_pattern(d$kind, d$path)
+  d[["lines"]] <- d[["lines"]] %||% rep(NA_character_, nrow(d))  # (a comparison of an earlier version has none)
   key <- paste(d$kind, pattern, d$base, d$cand, sep = "\r")
   groups <- split(seq_len(nrow(d)), factor(key, levels = unique(key)))
   # unnamed: do.call() would take the keys as argument names, of 10,000 bytes at most
@@ -89,7 +120,7 @@ group_differences <- function(d) {
     detail <- if (length(unique(d$detail[i])) == 1L) d$detail[i[1]] else NA_character_
     data.frame(kind = d$kind[i[1]], severity = d$severity[i[1]], path = path,
                base = d$base[i[1]], cand = d$cand[i[1]], rel_change = d$rel_change[i[1]],
-               detail = detail, n = length(i), steps = length(where),
+               detail = detail, lines = d$lines[i[1]], n = length(i), steps = length(where),
                where = paste0(paste(utils::head(where, 3L), collapse = ", "),
                               if (length(where) > 3L) sprintf(" and %d more", length(where) - 3L) else ""),
                scenario = d$scenario[i[1]], step = d$step[i[1]], label = d$label[i[1]],

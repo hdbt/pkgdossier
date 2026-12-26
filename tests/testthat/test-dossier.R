@@ -266,6 +266,9 @@ test_that("the report and the JSON are written", {
   j <- jsonlite::fromJSON(jf, simplifyVector = FALSE)
   expect_equal(j$schema, "pkgdossier")
   expect_length(j$differences, nrow(r$cmp$differences))
+  # the changed lines are in the diffs of the steps
+  expect_setequal(names(j$differences[[1]]), setdiff(names(r$cmp$differences), "lines"))
+  expect_false("lines" %in% names(j$differences_grouped[[1]]))
   api <- j$scenarios[[which(vapply(j$scenarios, `[[`, "", "id") == "api")]]
   wn <- api$steps[[which(vapply(api$steps, `[[`, "", "id") == "warn_new")]]
   expect_type(wn$warnings$cand, "list")          # arrays stay arrays with one element
@@ -311,6 +314,34 @@ test_that("print and the Markdown summary handle the rarer cases", {
   expect_equal(unique(differences(cmp, scenario = "intro")$scenario), "intro")
   expect_equal(pkgdossier:::version_labels(list(base = list(version = "1.0"), cand = list(version = "1.0"))),
                list(base = "1.0 (baseline)", cand = "1.0 (candidate)"))
+})
+
+test_that("the table of differences has every changed line, which print() shortens", {
+  d <- pkgdossier:::empty_diffs()[c(NA, NA), ]
+  d$kind <- c("output_changed", "field_added")
+  d$severity <- 3:4
+  d$lines <- c(paste(sprintf("+ line %d", 1:500), collapse = "\n"), NA)
+  cmp <- structure(list(differences = d), class = "pkgdossier_comparison")
+  for (x in list(differences(cmp), differences(cmp, group = TRUE))) {
+    expect_equal(x$lines, d$lines)
+    expect_s3_class(x, "data.frame")
+    shown <- capture.output(back <- print(x))
+    expect_identical(back, x)
+    expect_true(any(grepl("+ line 1 + line 2", shown, fixed = TRUE)))
+    expect_false(any(grepl("line 9", shown, fixed = TRUE)))
+    expect_true(any(grepl("NA", shown, fixed = TRUE)))
+  }
+  # a column of the user's own is not taken for it
+  own <- differences(cmp)[c("kind", "cand")]
+  own$lines_n <- c(500L, 0L)
+  expect_false(any(grepl("\\blines\\b", capture.output(print(own)))))
+  # S4 generics, as those that write a table to a database, take it for a data frame
+  expect_true(methods::extends("pkgdossier_differences", "data.frame"))
+  # a comparison stored by an earlier version has no such column
+  cmp$differences$lines <- NULL
+  expect_null(differences(cmp)$lines)
+  expect_output(print(differences(cmp)), "output_changed")
+  expect_equal(nrow(differences(cmp, group = TRUE)), 2L)
 })
 
 test_that("identical changes in several steps group into one row", {

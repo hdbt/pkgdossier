@@ -39,6 +39,13 @@ test_that("a vector or table that got longer or shorter is one difference", {
   expect_equal(found(df, df[0, ]), "x: 3 rows -> 0 rows (size)")
   expect_equal(found(matrix(1:4, 2), matrix(1:6, 2)), "x: 2 x 2 -> 2 x 3 (size)")
   expect_equal(found(list(1, 2), list(1)), "x: length 2 -> length 1 (size)")
+  # the first number is compared all the same, also where it is the only one
+  expect_equal(found(c(2, 3.5), 7), c("x[1]: 2 -> 7 (NA)", "x: length 2 -> length 1 (size)"))
+  expect_equal(found(100, c(7, 5), name = ""), c("[1]: 100 -> 7 (NA)", "(value): length 1 -> length 2 (size)"))
+  expect_equal(found(list(k = c(2, 3.5)), list(k = 2.00001)), "x$k: length 2 -> length 1 (size)")
+  expect_equal(found(c(a = 2, b = 3.5), 7), "x: length 2 -> length 1 (size)")  # (by its name, if it has one)
+  expect_equal(compare_values(c(2, 3.5), 7, c(4, 3.5), 7)$diffs$path, c(NA, "x"))  # (nor where it is random)
+  expect_equal(compare_values(c(2, 3.5), 7, c(2, 3.5), 9)$diffs$path, c(NA, "x"))
   # also where the values themselves are over a cap, or of a class that is not walked
   expect_equal(found(1:300, 1:250), "x: length 300 -> length 250 (size)")
   expect_equal(found(data.frame(v = 1:300), data.frame(v = 1:250)), "x: 300 rows -> 250 rows (size)")
@@ -56,6 +63,8 @@ test_that("text that only moved up or down in a longer or shorter vector is no d
   expect_equal(found(day + 1:3, day + 0:3), size(3, 4))
   # what was replaced is still reported, by its place in the baseline
   expect_equal(found(c("a", "b", "c", "d"), c("new", "a", "b", "C", "d")), c("x[3]: c -> C (text)", size(4, 5)))
+  expect_equal(found("a", c("c", "d")), c("x: a -> c (text)", size(1, 2)))
+  expect_equal(found(c("a", "b"), "b"), size(2, 1))
   # the report shows what only one version has, each by its own place
   v <- compare_values(c("a", "b", "c", "d"), c("new", "a", "c", "d", "e"))$values
   expect_equal(v$text_changed, list())
@@ -85,6 +94,97 @@ test_that("text that differs between a version's runs is left out of longer vect
   expect_equal(moved(base("r"), cand("r", "B"), base("r"), cand("r")), "x size")
   # the runs of one version disagree on the length: only what has the same place is compared
   expect_equal(moved(letters[1:3], c("y", "z", letters[1:3]), c("z", letters[1:3])), character())
+})
+
+test_that("the texts that are gone or new are told for a rule, as a size does not say which", {
+  told <- function(...) {
+    d <- compare_values(...)$diffs
+    sub("^- (length )?[0-9]+( rows)?\n[+] (length )?[0-9]+( rows)?", "", d$lines[d$detail %in% "size"])
+  }
+  expect_equal(told(c("hp", "wt", "cyl"), c("hp", "cyl")), "\n- wt")
+  expect_equal(told(c("a", "b"), c("new", "b", NA, "")), "\n+ NA\n+")  # (new in place of a has a row of its own)
+  expect_equal(told(character(), c("a", "b")), "\n+ a\n+ b")
+  # (an only element has no number)
+  expect_equal(told("a", character()), "\n- a")
+  expect_equal(told(c("a", "b"), "b"), "\n- a")
+  expect_equal(told(c("a", "b"), "b", name = ""), "\n- a")
+  expect_equal(told("b", c("b", "a"), name = ""), "\n+ a")
+  # with names, those are told, and of numbers nothing
+  expect_equal(told(c(u = "a", v = "b"), c(u = "a", w = "c", v = "b")), "\n- no such names\n+ w")
+  expect_equal(told(1:2, 1:3), "")
+  # with names in one version only, no element has a row of its own: the replaced ones are told, too
+  expect_equal(told(c("a", "b"), c(u = "new", v = "b", w = "c")), "\n- no names\n+ u, v, w\n- a\n+ new\n+ c")
+  terms <- data.frame(term = c("age", "sex"), sig = c("yes", "no"))  # (its rows are known by their terms)
+  twice <- `rownames<-`(terms[c(1L, 2L, 2L), ], NULL)
+  expect_equal(told(terms, twice), "\n- age, sex\n+ 1, 2, 3\n+ sex\n+ no")
+  expect_equal(told(twice, terms), "\n- 1, 2, 3\n+ age, sex\n- sex\n- no")
+  # also where there are as many
+  lines <- function(...) compare_values(...)$diffs$lines
+  expect_equal(lines(c(u = "a", v = "b"), c("a", "c")), "- u, v\n+ no names\n- b\n+ c")
+  expect_equal(lines(c("a", "b"), c(u = "a", v = "c")), "- no names\n+ u, v\n- b\n+ c")
+  expect_equal(lines(c(u = "a", u = "b"), c("a", "c")), "- u, u#2\n+ no names\n- b\n+ c")
+  same <- data.frame(term = c("age", "sex"), sig = "yes")
+  expect_equal(lines(same, transform(same, term = "age")), "- age, sex\n+ 1, 2\n- sex\n+ age")
+  # rows whose names are other numbers than their places, in one version and in both
+  picked <- function(s, rows) data.frame(s = s, row.names = rows)
+  expect_equal(told(picked(c("u", "u"), 1:2), picked(c("u", "v", "u"), c(1L, 21L, 3L))), "\n- 2\n+ 21, 3\n+ v")
+  expect_equal(told(picked(c("u", "v", "u"), c(1L, 21L, 3L)), picked(c("u", "u"), c(1L, 3L))), "\n- 21\n+ no such names")
+  # where a version has more than the caps allow, its texts are not known: none is told
+  many <- function(n) data.frame(id = rep(c("ann", "bob"), length.out = n), arm = "A")
+  expect_equal(told(rep(letters, 10), letters[1:5]), "")
+  expect_equal(told(letters[1:5], rep(letters, 10)), "")
+  expect_equal(told(many(201), many(199)), "")
+  # the columns of a table whose rows have no names, in each of two tables and in a value that is not assigned
+  df <- data.frame(s = c("u", "u", "v", "v"), t = c("p", "q", "q", "q"))
+  without <- function(row) `rownames<-`(df[-row, ], NULL)
+  last <- "\n- 4\n+ no such names"
+  expect_equal(told(df, without(1L)), paste0(last, "\n- u\n- p"))
+  expect_equal(told(df, without(1L), name = ""), paste0(last, "\n- u\n- p"))
+  expect_equal(told(list(k = df, kk = df), list(k = without(1L), kk = without(2L))), paste0(last, c("\n- u\n- p", "\n- u\n- q")))
+  # column after column, whatever order the session sorts letters in
+  mixed <- data.frame(b = c("u", "u", "v"), A = "w", a = "k")
+  expect_equal(told(mixed, `rownames<-`(mixed[c(1L, 1:3), ], NULL)), "\n- no such names\n+ 4\n+ u\n+ w\n+ k")
+  # the columns of a table that is assigned are not taken for those of one that is shown (`s[1]`)
+  joined <- function(...) {
+    r <- list(...)
+    r[[1L]]$values <- do.call(rbind, lapply(r, `[[`, "values"))
+    r[[1L]]$shapes <- runner$join_shapes(lapply(r, `[[`, "shapes"))
+    r[[1L]]
+  }
+  two <- function(shown, x) joined(assigned(shown, ""), assigned(x))
+  opts <- list(tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_timings = 5, png = FALSE)
+  d <- pkgdossier:::compare_step(two(df, df), NULL, two(without(2L), without(1L)), NULL, opts)$diffs
+  expect_equal(d$path, c("(value)", "x"))
+  expect_match(d$lines, "names\n- u\n- [pq]$")
+  expect_equal(substring(d$lines, nchar(d$lines)), c("q", "p"))
+  # nor the column of a table that is shown for an object of its name, assigned before
+  for (x in list("a", 1, list(b = 2))) {
+    shown <- function(...) joined(assigned(x), assigned(data.frame(x = c(...), k = 1), ""))
+    d <- pkgdossier:::compare_step(shown("b", "b"), NULL, shown("c", "b", "b"), NULL, opts)$diffs
+    expect_equal(d$lines, "- 2 rows\n+ 3 rows\n- no such names\n+ 3\n+ c")
+  }
+  # nor those of a table, or the elements of a vector, that have not changed
+  arm <- function(n) data.frame(arm = c("low", "low", "high"))[seq_len(n), , drop = FALSE]
+  for (same in list(df, list(data = df, n = 1), c("p", "q", "r", "s"))) {
+    d <- pkgdossier:::compare_step(two(arm(2L), same), NULL, two(arm(3L), same), NULL, opts)$diffs
+    expect_equal(d$lines, "- 2 rows\n+ 3 rows\n- no such names\n+ 3\n+ high")
+  }
+  # not what differs between a version's runs, and nothing of it is in the report's record
+  expect_equal(told("a", c("a", "b", "r1"), "a", c("a", "b", "r2")), "\n+ b")
+  # but a steady one next to it, whichever comes first
+  expect_equal(told("r0", c("b", "r1"), "r9", c("b", "r2")), "\n+ b")
+  expect_equal(told("r0", c("r1", "b"), "r9", c("r2", "b")), "\n+ b")
+  expect_equal(told(c("b", "r1"), "r0", c("b", "r2"), "r9"), "\n- b")
+  expect_null(compare_values("a", c("a", "b"))$values$texts)
+})
+
+test_that("a data.table of differences can be accepted, too", {
+  # (here, as the tests of what is repeated, which come before, need data.table not to be loaded)
+  skip_if_not_installed("data.table")
+  d <- cbind(scenario = "a", step = "s", compare_values(list(a = 1, b = c("p", "q")), list(a = 2, b = "p"))$diffs)
+  rules <- tempfile(fileext = ".csv")
+  accept_differences(data.table::as.data.table(d), rules)
+  for (by in list(rules, data.table::as.data.table(d))) expect_true(all(pkgdossier:::apply_accept(d, by)$diffs$accepted))
 })
 
 test_that("text, dates and times are compared, in vectors and in columns", {
@@ -119,6 +219,11 @@ test_that("a changed class is a difference, storage and NA are not", {
   expect_equal(found(1.5, "1.5"), "x: numeric -> character (class)")
   expect_setequal(found(1, "high"), c("x: 1 -> high (text)", "x: numeric -> character (class)"))
   expect_setequal(found(Inf, "5"), c("x: Inf -> 5 (text)", "x: numeric -> character (class)"))
+  # as many texts are compared one by one, by their places
+  mine <- function(x) structure(x, class = "mine")
+  expect_equal(found("a", mine("b")), c("x: a -> b (text)", "x: character -> mine (class)"))
+  expect_equal(found(c("a", "b"), mine(c("b", "a"))),
+               c("x[1]: a -> b (text)", "x[2]: b -> a (text)", "x: character -> mine (class)"))
   expect_equal(found(1:3, c(1, 2, 3)), character())
   expect_equal(found(NA, 2), "x: NA -> 2 (NA)")  # one difference: no class changed
 })
@@ -131,8 +236,42 @@ test_that("changed names are a difference, their order is not", {
   expect_equal(found(c(a = 1, b = 2), c(b = 2, a = 1)), character())
   expect_equal(found(df, df[2:1, ]), character())
   many <- stats::setNames(1:8, letters[1:8])
-  expect_equal(found(many, stats::setNames(1:8, LETTERS[1:8])),
-               "x: a, b, c, d, e and 3 more -> A, B, C, D, E and 3 more (names)")
+  other <- stats::setNames(1:8, LETTERS[1:8])
+  expect_equal(found(many, other), "x: a, b, c, d, e and 3 more -> A, B, C, D, E and 3 more (names)")
+  # a rule for them needs them all, which the rows of the report do not have
+  r <- compare_values(many, other)
+  expect_equal(r$diffs$lines, "- a, b, c, d, e, f, g, h\n+ A, B, C, D, E, F, G, H")
+  expect_equal(lengths(r$values$shape_changed), 4L)
+  # in the same order in every session, whatever way it sorts letters
+  expect_equal(found(c(b = 1, C = 2, a = 3), c(y = 1, Z = 2, x = 3)), "x: C, a, b -> Z, x, y (names)")
+  # also where a size or a class has changed with them, unless the elements have rows of their own
+  lines <- function(...) compare_values(...)$diffs$lines
+  expect_equal(lines(c(a = 1, b = 2), c(b = 2)), "- length 2\n+ length 1\n- a\n+ no such names")
+  expect_equal(lines(c(a = 1, b = 2), c(b = 2, d = 3, e = 1)), "- length 2\n+ length 3\n- a\n+ d, e")
+  s3 <- function(names, class) structure(stats::setNames(1:2, names), class = class)
+  expect_equal(lines(s3(c("a", "b"), "old"), s3(c("a", "c"), "new")), "- old\n+ new\n- b\n+ c")
+  expect_equal(lines(s3(c("a", "b"), "old"), s3(c("a", "b"), "new")), "- old\n+ new")
+  expect_equal(lines(list(a = 1, b = 2), structure(list(a = 1), class = "new")), c("- list\n+ new", NA))
+  # which do not say how many there are now if those have no names
+  expect_equal(lines(list(a = 1, b = 2), list(1, 2)), c("- a, b\n+ no names", NA, NA))
+  expect_equal(lines(list(a = 1, b = 2), c(1, 2)), c("- list\n+ numeric\n- a, b\n+ no names", NA, NA))
+  expect_equal(lines(list(a = 1), list()), c("- length 1\n+ length 0\n- a\n+ no names", NA))
+  expect_equal(lines(list(), list(a = 1)), NA_character_)
+  # nor are the names of a list those of a vector's elements
+  expect_equal(lines(list(a = 1, b = 2), c(a = 1)), c("- list\n+ numeric\n- b\n+ no such names",
+                                                      "- length 2\n+ length 1\n- b\n+ no such names", NA, NA))
+  # names that one version has not recorded, for a size cap or a skipped class, are not said to be gone or new
+  named <- function(n) stats::setNames(seq_len(n), paste0("k", seq_len(n)))
+  expect_equal(lines(named(201), named(3)), "- length 201\n+ length 3")
+  expect_equal(lines(named(3), named(201)), "- length 3\n+ length 201")
+  rows <- function(n) data.frame(v = seq_len(n), row.names = paste0("r", seq_len(n)))
+  expect_equal(lines(rows(201), rows(3)), "- 201 rows\n+ 3 rows")
+  cells <- function(n) matrix(1, n, 2L, dimnames = list(paste0("r", seq_len(n)), c("a", "b")))
+  expect_equal(lines(cells(201), cells(3)), "- 201 x 2\n+ 3 x 2")
+  # nor is a size that has no other to be compared with, which stands beside the class
+  expect_equal(lines(s3(c("a", "b"), "lm"), s3(c("a", "b"), "new")), "- lm\n+ new\n+ length 2")
+  expect_equal(lines(list(a = NULL), list(a = c("p", "q"))), "- NULL\n+ character\n+ length 2")
+  expect_equal(lines(c(1, 2), matrix(1:4, 2L)), "- numeric\n+ matrix/array\n- length 2\n+ 2 x 2")
 })
 
 test_that("the defaults of a function are recorded, also of an argument without one", {
@@ -164,9 +303,15 @@ test_that("names and elements are read as the class of an object gives them", {
 })
 
 test_that("an added or removed element is labelled once, S7 properties too", {
-  labels <- function(base, cand) with(compare_values(base, cand)$diffs, paste(kind, path))
+  labels <- function(...) with(compare_values(...)$diffs, paste(kind, path))
   expect_equal(labels(list(a = 1, b = 2), list(a = 1)), "field_removed x$b")
   expect_equal(labels(list(a = 1), list(a = 1, b = list(2))), "field_added x$b")
+  # a second element of a name has no label of its own, so the list's names say it
+  expect_equal(labels(list(a = 1, a = 2), list(a = 1, b = 2)), c("value_moved x", "field_added x$b"))
+  # nor has a column without one in a table that is shown: a rule without a path would accept any column
+  unnamed <- stats::setNames(data.frame(term = c("age", "sex"), estimate = c(0.5, 0.7)), c("term", ""))
+  expect_equal(labels(unnamed, unnamed["term"], name = ""), "field_removed (no name)")
+  expect_equal(labels(unnamed["term"], unnamed), "field_added x$")
   # below the depth element names are read to, the list's size says it
   deep <- function(...) list(p = list(q = list(r = list(...))))
   expect_equal(labels(deep(s = 1, t = 2), deep(s = 1)), "value_moved x$p$q$r")

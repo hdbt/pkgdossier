@@ -25,21 +25,54 @@ file of rules; pass that file to \code{\link[=compare_runs]{compare_runs()}} (or
 \code{accept}.
 }
 \details{
-A rule has the columns \code{kind}, \code{scenario}, \code{step}, \code{path}, \code{cand} and \code{reason}. A
-difference is accepted when it matches every one of the first five; an empty
-field or \code{*} matches anything, and \code{*} and \verb{?} work as wildcards inside a field
-(\code{step = "fit_*"}), also when they come from the accepted text. The candidate's side
-(\code{cand}) is part of the rule, so a number accepted at its new value shows up again if
-it moves further; set it to \code{*} to accept any value. In the file, a carriage return
-(progress bars print it) is written as \verb{<U+000D>}, because \code{read.csv()} reads it as a
-newline.
+A rule has the columns \code{kind}, \code{scenario}, \code{step}, \code{path}, \code{cand} and \code{reason}, and a
+difference is accepted when it matches each of the first five. \code{cand} is the
+candidate's side, so a number accepted at its new value shows up again if it moves
+further. Where that side does not say what changed, as for printed output or a warning
+that is gone, \code{cand} is \verb{<diff>} and the changed lines (the column \code{lines} of
+\code{\link[=differences]{differences()}}, which \code{x} should keep), and the difference shows up again when any of
+them is another. In printed output, numeric values and fixed errors, numbers within the
+\code{tol} of \code{\link[=compare_runs]{compare_runs()}} are the same here too, and a number that differs from run to
+run, as a time does, is \verb{<number>}, which stands for any. The order of lines that come in
+another one in each run, as those of parallel workers do, is no part of a rule either.
+
+What is random can also be the same in both runs of a version by chance, as short times
+or the order of a few lines. It then counts as part of the change, when the rule is
+written as well as later, and the difference can show up again although nothing else has
+changed. Accept it again then.
+
+Some rules say less than they could. One for printed output does not say where in it the
+lines are, one for something new in a result, as a field, a row or a number, not what its
+value is, and one for an object over the size caps, for a list or a matrix without names,
+or for one that was \code{NULL} or had numbers before, only its class and size. One for a
+changed plot accepts every later drawing, as only the number of images is part of it, one
+for an unstable step whatever differs between its runs, one for a new error whatever the
+step prints before it, and one for a fixed error what the step then draws, or assigns and
+does not print.
+
+Rules can also be written or widened by hand. An empty field or \code{*} matches anything,
+and \code{*} and \verb{?} work as wildcards inside a field (\code{step = "fit_*"}), unless a difference
+has that very name, as one of \code{\%*\%} does. They do not work behind \verb{<diff>}: to widen such
+a rule, replace the whole \code{cand}. For changed output, a \code{cand} without \verb{<diff>} has to
+match each of the changed lines, and an empty one stands for lines that are gone. Where a
+number in them differs from run to run, a wildcard has to stand for the whole of it:
+\code{took * s}, not \verb{took 0.* s}. The rule for a new error, or for a slower or faster step,
+has such a number as it was: put \code{*} in its place in the \code{cand} of \code{x} before the rule is
+written, or the next runs show the difference again. A row whose first five fields are
+all empty is no rule.
+
+The file is UTF-8 whatever the session's encoding, so that a rule written on one computer
+accepts the same text on another. A carriage return (progress bars print it) is written
+as \verb{<U+000D>}, because \code{read.csv()} reads it as a newline. Pass the path to
+\code{\link[=compare_runs]{compare_runs()}}, not a table read from it: \code{read.csv()} takes \code{NA} for a missing value
+and \code{1.50} for a number, unless told otherwise.
 }
 \examples{
 cmp <- example_comparison()
 rules <- file.path(tempdir(), "accepted.csv")
 accept_differences(differences(cmp, kind = "plot_changed"), rules,
                    reason = "points are red now, as NEWS says")
-read.csv(rules)
+read.csv(rules, encoding = "UTF-8")
 \dontrun{
 # comparing again marks them; the runs it reads are made by prepare_versions()
 # and run_scenarios(), which install both versions of udfixture into tempdir()

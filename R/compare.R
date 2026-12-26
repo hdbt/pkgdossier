@@ -103,6 +103,14 @@
 #' out, so a version that prints fewer lines of a form whose numbers move (a timing line
 #' per chain, and fewer chains) has `output_changed`.
 #'
+#' Which lines of a changed output are named (`base`, `cand` and `lines` of
+#' [differences()]) goes by what they say: two lines are the same when they differ only in
+#' the width of blanks, in numbers within `tol`, or in a number that differs from run to
+#' run, as a time does. Where the two runs of a version print other lines, or print them in
+#' another order, a line is named only as often as both of them print it beyond either run
+#' of the other version. Where that leaves none, as when only the order has changed, the
+#' changed lines not left out above are named.
+#'
 #' **NEWS candidates.** The candidate's NEWS (`NEWS.md` or a plain-text `NEWS`, at
 #' the top level or in `inst/`, or else `inst/NEWS.Rd` through the news database R
 #' builds when installing it) is read from the sections written after the baseline's
@@ -333,7 +341,7 @@ compare_runs <- function(d, tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_ti
   diffs <- if (length(rows)) do.call(rbind, rows) else empty_diffs()
   diffs <- diffs[order(diffs$severity, match(diffs$scenario, names(ra$scenarios))), , drop = FALSE]
   rownames(diffs) <- NULL
-  accepted <- apply_accept(diffs, accept)
+  accepted <- apply_accept(diffs, accept, tol)
   diffs <- accepted$diffs
 
   structure(list(
@@ -382,7 +390,7 @@ empty_diffs <- function() {
   data.frame(scenario = character(), step = character(), label = character(),
              kind = character(), severity = integer(), path = character(),
              base = character(), cand = character(), rel_change = numeric(),
-             detail = character(), news = character(), no_news = logical(),
+             detail = character(), lines = character(), news = character(), no_news = logical(),
              accepted = logical(), accepted_reason = character(), stringsAsFactors = FALSE)
 }
 
@@ -394,13 +402,23 @@ version_labels <- function(vers) {
 
 # One step: the record the report shows, plus its labelled differences.
 compare_step <- function(x, x2, y, y2, opts) {
+  # (a run of an earlier version can hold an error's message of several strings, or of none, as it was)
+  one_text <- function(r) {
+    if (!is.null(r$error) && length(r$error) != 1L) r$error <- paste(r$error, collapse = "\n")
+    r
+  }
+  x <- one_text(x)
+  x2 <- one_text(x2)
+  y <- one_text(y)
+  y2 <- one_text(y2)
   rows <- list()
+  # `lines` is the change as a small diff, where `cand` does not say what changed
   add <- function(kind, path = NA_character_, base = NA_character_, cand = NA_character_,
-                  rel = NA_real_, detail = NA_character_) {
+                  rel = NA_real_, detail = NA_character_, lines = text_lines(base, cand)) {
     rows[[length(rows) + 1L]] <<- data.frame(
       kind = kind, severity = difference_kinds()[[kind]], path = path,
       base = as.character(base), cand = as.character(cand), rel_change = rel,
-      detail = detail, stringsAsFactors = FALSE)
+      detail = detail, lines = lines, stringsAsFactors = FALSE)
   }
   noise <- list(base = run_noise(x, x2, self_opts(opts, "base")), cand = run_noise(y, y2, self_opts(opts, "cand")))
   # what differs between the two runs of either version
@@ -441,7 +459,10 @@ compare_step <- function(x, x2, y, y2, opts) {
                                                 c(setdiff(x$struct, y$struct), setdiff(y$struct, x$struct)))
     rec$values <- moved_values(list(x$values, x2$values), list(y$values, y2$values), lapply(noise, `[[`, "values"),
                                opts$tol, resized_objects(shape_changed, x$shapes, y$shapes))
-    if (has_shapes) rec$values$shape_changed <- shape_changed
+    # (what only a rule needs is for the table of differences)
+    texts <- rec$values$texts
+    rec$values$texts <- NULL
+    if (has_shapes) rec$values$shape_changed <- lapply(shape_changed, utils::head, 4L)
   }
   if (!is.null(x$struct) && !is.null(y$struct)) {
     rec$struct <- list(only_base = setdiff(setdiff(x$struct, y$struct), quiet("elements")),
@@ -483,23 +504,50 @@ compare_step <- function(x, x2, y, y2, opts) {
   }
 
   if (rec$unstable$base || rec$unstable$cand) {
-    add("unstable", base = if (rec$unstable$base) "differs between runs" else "stable",
-        cand = if (rec$unstable$cand) "differs between runs" else "stable",
-        detail = noise_detail(noise$base, noise$cand))
     # when one run errors, does not run the step or does not run it to its end, and the
-    # other does, nothing in the step can be compared
-    if (isFALSE(noise$base$outcome) || isFALSE(noise$cand$outcome)) return(finish("unstable"))
+    # other does, nothing in the step can be compared. `cand` says so, and how the
+    # candidate's runs ended: who accepts a step because its numbers are random, or because
+    # the baseline fails now and then, has not accepted that the candidate fails
+    whole <- isFALSE(noise$base$outcome) || isFALSE(noise$cand$outcome)
+    state <- function(z, unstable, error) {
+      one <- c(errors = "fails in one of its runs", runs = "not run in one of its runs",
+               ends = "cut short in one of its runs")
+      if (isFALSE(z$outcome)) one[[z$outcome_why]] else if (whole && !is.null(error)) "fails in each run" else
+        if (unstable) "differs between runs" else "stable"
+    }
+    add("unstable", base = state(noise$base, rec$unstable$base, x$error),
+        cand = paste0(state(noise$cand, rec$unstable$cand, y$error), if (whole) ", not compared"),
+        detail = noise_detail(noise$base, noise$cand))
+    if (whole) return(finish("unstable"))
   }
+  # a warning that differs between the two runs of a version (also only in its numbers,
+  # as a convergence warning that names the gradient) is not new or gone
+  noisy_warnings <- quiet("warnings")
+  noisy_forms <- number_skeleton(noisy_warnings)
+  steady <- function(w) w[!(w %in% noisy_warnings | number_skeleton(w) %in% noisy_forms)]
+  wb <- x$warnings %||% character()
+  wc <- y$warnings %||% character()
+  new_warnings <- steady(setdiff(wc, wb))
+  gone_warnings <- steady(setdiff(wb, wc))
   # a condition whose class differs between the two runs of a version
   class_noise <- quiet("classes")
+  streams <- list(c("console", "transcript"), c("printed", "printed"))
+  # the lines of a stream that only one version prints
+  told_in <- function(s) told_rows(lapply(list(x, x2 %||% x, y, y2 %||% y), `[[`, s[2]), opts$tol)
+  # a changed class says nothing without the condition's message
+  class_change <- function(path, message, b, c) {
+    b <- class_str(b)
+    c <- class_str(c)
+    add("condition_class_changed", path = path, base = b, cand = c, detail = message,
+        lines = small_diff(paste0(b, ": ", message), paste0(c, ": ", message)))
+  }
 
   eb <- x$error
   ec <- y$error
   if (!is.null(eb) || !is.null(ec)) {
     if (!is.null(eb) && !is.null(ec)) {
       if (identical(eb, ec) && !identical(x$error_class, y$error_class) && !eb %in% class_noise) {
-        add("condition_class_changed", path = "error", base = class_str(x$error_class),
-            cand = class_str(y$error_class), detail = eb)
+        class_change("error", eb, x$error_class, y$error_class)
       }
       # R stopping, a time limit or pkgdossier failing to capture under one version
       # only is a change, even where the other version errors too
@@ -520,7 +568,15 @@ compare_step <- function(x, x2, y, y2, opts) {
       add("error_new", path = "error", cand = ec, detail = class_str(y$error_class))
       return(finish("error_new"))
     }
-    add("error_fixed", path = "error", base = eb, detail = class_str(x$error_class))
+    # what the step gives now is compared with nothing, so `lines` shows it beside the error:
+    # what it prints and warns, and how many images it draws
+    message <- line_keys(list(eb, x2$error %||% eb, NULL, NULL), opts$tol)[[1L]]$held
+    add("error_fixed", path = "error", base = eb, detail = class_str(x$error_class),
+        lines = paste(c(small_diff(message, NA), changed_text(unlist(lapply(streams, told_in), recursive = FALSE)),
+                        if (length(gone_warnings)) small_diff(gone_warnings, NA),
+                        if (length(new_warnings)) small_diff(NA, new_warnings),
+                        if (nb != nc && !any(quiet("plot_count"))) small_diff(NA, paste(nc, "image(s)"))),
+                      collapse = "\n"))
     return(finish("error_fixed"))
   }
 
@@ -531,26 +587,16 @@ compare_step <- function(x, x2, y, y2, opts) {
     j <- match(x$shown_errors[k], y$shown_errors)
     if (!is.na(j) && !identical(x$shown_error_classes[[k]], y$shown_error_classes[[j]]) &&
         !x$shown_errors[k] %in% class_noise) {
-      add("condition_class_changed", path = "error", base = class_str(x$shown_error_classes[[k]]),
-          cand = class_str(y$shown_error_classes[[j]]), detail = x$shown_errors[k])
+      class_change("error", x$shown_errors[k], x$shown_error_classes[[k]], y$shown_error_classes[[j]])
     }
   }
 
-  wb <- x$warnings %||% character()
-  wc <- y$warnings %||% character()
-  # a warning that differs between the two runs of a version (also only in its numbers,
-  # as a convergence warning that names the gradient) is not new or gone
-  noisy_warnings <- quiet("warnings")
-  noisy_forms <- number_skeleton(noisy_warnings)
-  noisy_warning <- function(w) w %in% noisy_warnings || number_skeleton(w) %in% noisy_forms
-  for (w in setdiff(wc, wb)) if (!noisy_warning(w)) add("warning_new", path = "warning", cand = w)
-  for (w in setdiff(wb, wc)) if (!noisy_warning(w)) add("warning_gone", path = "warning", base = w)
+  for (w in new_warnings) add("warning_new", path = "warning", cand = w)
+  for (w in gone_warnings) add("warning_gone", path = "warning", base = w, lines = small_diff(w, NA))
   for (w in intersect(wb, wc)) {
     cb <- x$warning_classes[[match(w, wb)]]
     cc <- y$warning_classes[[match(w, wc)]]
-    if (!identical(cb, cc) && !w %in% class_noise) {
-      add("condition_class_changed", path = "warning", base = class_str(cb), cand = class_str(cc), detail = w)
-    }
+    if (!identical(cb, cc) && !w %in% class_noise) class_change("warning", w, cb, cc)
   }
 
   # output whose only change is printed numbers within tol is counted, not labelled:
@@ -562,27 +608,31 @@ compare_step <- function(x, x2, y, y2, opts) {
   # noise) is counted as digits or as noise. A changed line that each version prints
   # alike in both its runs is kept all the same (steady_change()): the diff of the
   # second runs can put it beside a noisy line of its form and so miss it.
-  for (s in list(c("console", "transcript"), c("printed", "printed"))) {
-    first <- rec[[paste0(s[2], "_diff")]]
-    if (is.null(first) || (s[1] == "printed" && !isFALSE(rec$printed_same))) next
-    changed <- real_changes(first, line_view(noise$base, s[1], "a"), line_view(noise$cand, s[1], "a"))
-    found <- if (!length(changed)) "noise_only" else if (digits_only(changed, opts$tol)) "digits_only" else "changed"
+  for (s in streams) {
+    if (is.null(rec[[paste0(s[2], "_diff")]]) || (s[1] == "printed" && !isFALSE(rec$printed_same))) next
+    all_changed <- real_changes(rec[[paste0(s[2], "_diff")]], line_view(noise$base, s[1], "a"),
+                                line_view(noise$cand, s[1], "a"))
+    changed <- beyond_tol(all_changed, opts$tol)
+    found <- if (length(changed)) "changed" else if (length(all_changed)) "digits_only" else "noise_only"
     if (found == "changed" && !is.null(x2) && !is.null(y2) &&
         !(identical(x2[[s[2]]], x[[s[2]]]) && identical(y2[[s[2]]], y[[s[2]]]))) {
       again <- real_changes(line_diff(x2[[s[2]]], y2[[s[2]]]), line_view(noise$base, s[1], "b"),
                             line_view(noise$cand, s[1], "b"))
-      if (!length(again) || digits_only(again, opts$tol)) {
+      if (!length(beyond_tol(again, opts$tol))) {
         steady <- Filter(function(r) steady_change(r, x[[s[2]]], x2[[s[2]]], y[[s[2]]], y2[[s[2]]]), changed)
-        if (length(steady) && !digits_only(steady, opts$tol)) {
+        if (length(steady)) {
           changed <- steady
         } else {
-          found <- if (digits_only(changed, Inf)) "digits_only" else "noise_only"
+          found <- if (length(beyond_tol(changed, Inf))) "noise_only" else "digits_only"
         }
       }
     }
     if (found == "changed") {
-      add("output_changed", path = s[1], detail = diff_detail(changed),
-          base = first_change(changed, 2L), cand = first_change(changed, 3L))
+      # (none where the same lines come in another order, or a time counts as changed by chance)
+      told <- told_in(s)
+      if (!length(told)) told <- changed
+      add("output_changed", path = s[1], detail = diff_detail(told),
+          base = first_change(told, 2L), cand = first_change(told, 3L), lines = changed_text(told))
     } else {
       rec[[paste0(s[2], "_", found)]] <- TRUE
     }
@@ -590,12 +640,15 @@ compare_step <- function(x, x2, y, y2, opts) {
 
   v <- rec$values
   if (!is.null(v)) {
-    for (r in v$changed) add("value_moved", path = r[[1]], base = fmt_num(r[[2]]), cand = fmt_num(r[[3]]),
-                             rel = rel_change(r[[2]], r[[3]]))
+    for (r in v$changed) add("value_moved", path = r[[1]], base = fmt_num(r[[2]], opts$tol),
+                             cand = fmt_num(r[[3]], opts$tol), rel = rel_change(r[[2]], r[[3]]))
     # (a string that became or stopped being NA is shown as a number is)
     for (r in v$text_changed) add("value_moved", path = r[[1]], base = r[[2]] %|NA% "NA", cand = r[[3]] %|NA% "NA",
                                   detail = "text")
-    for (r in v$shape_changed) add("value_moved", path = r[[1]], base = r[[2]], cand = r[[3]], detail = r[[4]])
+    for (r in shape_changed) {
+      add("value_moved", path = r[[1]], base = r[[2]], cand = r[[3]], detail = r[[4]],
+          lines = paste(c(r[[5]], texts[[r[[1]]]]), collapse = "\n"))
+    }
   }
   if (!is.null(rec$struct)) {
     for (p in rec$struct$only_base) add("field_removed", path = p)
@@ -898,13 +951,10 @@ pair_ops <- function(ops) {
   out[seq_len(n_out)]
 }
 
-# TRUE when every changed row of a line diff differs only in its numbers, as
+# The changed rows of a line diff but those that differ only in their numbers, as
 # digits_within() decides. Lines added or removed are never digits only.
-digits_only <- function(rows, tol) {
-  op <- vapply(rows, `[[`, "", 1L)
-  k <- op != "="
-  if (!any(k)) return(FALSE)
-  all(digits_within(op[k], vapply(rows[k], `[[`, "", 2L), vapply(rows[k], `[[`, "", 3L), tol))
+beyond_tol <- function(rows, tol) {
+  rows[!digits_within(vapply(rows, `[[`, "", 1L), vapply(rows, `[[`, "", 2L), vapply(rows, `[[`, "", 3L), tol)]
 }
 
 # For each row of a line diff (`op`, with its lines `a` and `b`): TRUE for a "~" row whose
@@ -922,13 +972,46 @@ digits_within <- function(op, a, b, tol) {
   as_many <- lengths(na) == lengths(nb)
   out[k[!as_many]] <- FALSE
   row <- rep(k[as_many], lengths(na[as_many]))
-  x <- suppressWarnings(as.numeric(unlist(na[as_many])))
-  y <- suppressWarnings(as.numeric(unlist(nb[as_many])))
+  na <- as.character(unlist(na[as_many]))
+  nb <- as.character(unlist(nb[as_many]))
+  whole <- whole_pairs(whole_numbers(a[k[as_many]], na), whole_numbers(b[k[as_many]], nb))
+  row <- c(row, row[whole$at])
+  x <- suppressWarnings(as.numeric(c(na, whole$a)))
+  y <- suppressWarnings(as.numeric(c(nb, whole$b)))
   rel <- abs(x - y) / pmax(abs(x), abs(y), 1e-12)
   # (an infinite number equals only itself)
   apart <- is.na(x) | is.na(y) | (x != y & (is.na(rel) | (rel > tol & abs(x - y) > 1e-10)))
   out[unique(row[apart])] <- FALSE
   out
+}
+
+# A number with a decimal comma is two for number_re(), whose values do not say all of it: those
+# of `0,05` are those of `0,5`, those of `-0,35` are those of `0,35`, and those of `2,0e-08` are
+# those of `2,0e-03`. For each of the numbers `x` of `lines`, which gregexpr() found `at`: the
+# whole number, as "0.05", where it follows digits and a comma, NA for any other.
+whole_numbers <- function(lines, x, at = gregexpr(number_re(), lines, perl = TRUE, useBytes = TRUE)) {
+  whole <- rep(NA_character_, length(x))
+  comma <- which(grepl("[0-9],[0-9]", lines, useBytes = TRUE))
+  if (!length(comma)) return(whole)
+  after <- gregexpr("(?<=[0-9],)[0-9]", lines[comma], perl = TRUE, useBytes = TRUE)
+  at <- lapply(at, function(m) m[which(m > 0L)])
+  k <- which(paste(rep(seq_along(at), lengths(at)), unlist(at)) %in%
+               paste(rep(comma, lengths(after)), unlist(after)))
+  # (`1.234` before the comma is 1234, and a point behind the decimals ends a sentence)
+  k <- k[grepl("^[-+]?([0-9]+|[1-9][0-9]{0,2}[.][0-9]{3})$", x[k - 1L]) & grepl("^[0-9]+([.]?|[eE].*)$", x[k])]
+  whole[k] <- paste0(sub(".", "", x[k - 1L], fixed = TRUE), ".", sub("[.]$", "", x[k]))
+  whole
+}
+
+# Which whole numbers say more than the two that they are for number_re(): those whose decimals
+# start with a zero, unless they are zeros alone, and those with a minus sign before a zero.
+says_more <- function(whole) grepl("[.]0+[1-9eE]|^-0+[.]0*[1-9]", whole)
+
+# The pairs of whole numbers to compare, and where they are (`at`): those of which one says more,
+# as a comma can also part two numbers, `(1,10]`.
+whole_pairs <- function(a, b) {
+  at <- which(!is.na(a) & !is.na(b) & (says_more(a) | says_more(b)))
+  list(at = at, a = a[at], b = b[at])
 }
 
 # A line with its numbers masked and its runs of white space collapsed: its form, which
@@ -1132,6 +1215,345 @@ first_change <- function(rows, side) {
   NA_character_
 }
 
+# The lines that one version prints and the other does not: what is told of a changed stream,
+# and what a rule holds. real_changes() says whether there are any, but not which, as it knows
+# a line by its form only. Here lines are the same that say the same (line_keys()). `runs` are
+# the lines of the baseline's two runs and of the candidate's two (one run stands for both).
+# - The first runs are compared in order, as line_diff() does it (match_lines()), so that a line
+#   is told beside the one it replaced, and one that is at another place now as gone and new.
+# - A line with a number that moves, and every line where a version's two runs print other lines
+#   or print them in another order, can be gone or new by chance. It is told only as often as
+#   both runs of its version print it beyond either run of the other.
+# - A time can also be the same in both runs of a version by chance. Its line is then the same as
+#   one of the other version with another time, but where that would hide another result (see
+#   `loose` in line_keys()).
+# - Of the lines that are the same but for a number that moves, one version may print more. Then
+#   those are told whose number does not move, as an estimate among times, before the others.
+# - Which numbers move is not always seen. Of the lines of a form, at least as many are told as both
+#   runs of a version print beyond either run of the other.
+# Returns rows as line_diff() does, each with its two lines once more as a rule holds them.
+told_rows <- function(runs, tol) {
+  known <- line_keys(runs, tol)
+  a <- known[[1L]]
+  b <- known[[3L]]
+  op <- match_lines(a, b)
+  i <- replace(cumsum(op != "+"), op == "+", NA)  # where a row's line is in the baseline's run
+  j <- replace(cumsum(op != "-"), op == "-", NA)  # and in the candidate's
+  runs_agree <- identical(a$key, known[[2L]]$key) && identical(b$key, known[[4L]]$key)
+  told <- function(v, k, only) {
+    nth <- function(k) paste(v$loose[k], rank_in_group(v$loose[k]))
+    steady <- k[op == "=" & !v$random[k] & (a$random[i] | b$random[j])]
+    more <- k[op == only]
+    k <- sort(c(more, steady[nth(steady) %in% nth(more[v$random[more]])]))
+    keep <- runs_agree & !v$random[k] | rank_in_group(v$key[k]) <= v$beyond[k]
+    left <- !keep & k %in% more
+    short <- v$surplus[k] - stats::ave(as.integer(keep), v$form[k], FUN = sum)
+    k[keep | left & rank_in_group(paste(v$form[k], left)) <= short]
+  }
+  gone <- told(a, i, "-")
+  new <- told(b, j, "+")
+  p <- pair_moved(a$loose[gone], a$random[gone], b$loose[new], b$random[new])
+  gone <- gone[!p$x]
+  new <- new[!p$y]
+  # between two lines that both versions print, with no number that moves, the baseline's are
+  # told in order with the candidate's
+  block <- cumsum(op == "=" & !(a$random[i] | b$random[j])) * (length(op) + 1)
+  # where a version's other run prints them in another order, as parallel workers do, all are told
+  # in the order of their texts, so that a rule fits later runs as well (of lines that say the same,
+  # as `took 0.51 s` does twice, it is not known which is which where one run prints more)
+  nth <- function(v) paste(v$key, rank_in_group(v$key))
+  moved <- function(v, other, k) {
+    uneven <- c(v$key[!nth(v) %in% nth(other)], other$key[!nth(other) %in% nth(v)])
+    is.unsorted(match(nth(v), nth(other))[k[!v$key[k] %in% uneven]])
+  }
+  if (moved(a, known[[2L]], gone) || moved(b, known[[4L]], new)) {
+    gone <- gone[order(a$held[gone], method = "radix")]
+    new <- new[order(b$held[new], method = "radix")]
+    block[] <- 0
+  }
+  at_a <- block[match(gone, i)]
+  at_b <- block[match(new, j)]
+  at_a <- at_a + rank_in_group(at_a)
+  at_b <- at_b + rank_in_group(at_b)
+  at <- sort(unique(c(at_a, at_b)))
+  i <- gone[match(at, at_a)]
+  j <- new[match(at, at_b)]
+  side <- function(lines, k) ifelse(is.na(k), "", lines[k])
+  sign <- ifelse(is.na(i), "+", ifelse(is.na(j), "-", "~"))
+  rows <- Map(list, sign, side(a$line, i), side(b$line, j), side(a$held, i), side(b$held, j))
+  # (compared as a rule holds them: a result of 0 is not the time that is 0 in the first run)
+  unname(rows)[!digits_within(sign, side(a$held, i), side(b$held, j), tol)]
+}
+
+# The lines `a` and `b` of two runs (from line_keys()) matched in order, as rows "=" for two
+# lines, "-" for one of `a` and "+" for one of `b`. As many as can be are matched: lines with
+# the same key, and lines that are the same but for a number that moves in one of them; of the
+# ways to do so, the one with the most lines of the same key, where one in which no number moves
+# counts more, as the same number can be there by chance. As in line_diff(), the lines both
+# have at the start and the end are matched first, and none is of a part between them with more
+# than `max_cells` pairs.
+match_lines <- function(a, b, max_cells = 4e6) {
+  n <- length(a$key)
+  m <- length(b$key)
+  k <- min(n, m)
+  start <- match(FALSE, a$key[seq_len(k)] == b$key[seq_len(k)], k + 1L) - 1L
+  k <- k - start
+  end <- match(FALSE, rev(a$key)[seq_len(k)] == rev(b$key)[seq_len(k)], k + 1L) - 1L
+  n <- n - start - end
+  m <- m - start - end
+  op <- c(rep("-", n), rep("+", m))
+  if (n > 0L && m > 0L && as.numeric(n) * m <= max_cells) {
+    worth <- function(i, j) {
+      i <- i + start
+      j <- j + start
+      same <- a$key[i] == b$key[j]
+      2 * (n + m) * (same | a$loose[i] == b$loose[j] & (a$random[i] | b$random[j])) + same * (2 - a$random[i])
+    }
+    # best[i, j] is what the lines from the i-th of `a` and the j-th of `b` on are worth, one
+    # anti-diagonal at a time as in lcs_rows()
+    best <- matrix(0, n + 1L, m + 1L)
+    for (s in (n + m):2L) {
+      i <- max(1L, s - m):min(n, s - 1L)
+      k <- i + (s - i - 1L) * (n + 1L)
+      best[k] <- pmax(best[k + 1L], best[k + n + 1L], best[k + n + 2L] + worth(i, s - i))
+    }
+    op <- character()
+    i <- j <- 1L
+    while (i <= n && j <= m) {
+      w <- worth(i, j)
+      row <- if (w > 0 && best[i, j] == best[i + 1L, j + 1L] + w) "=" else
+        if (best[i, j + 1L] >= best[i + 1L, j]) "+" else "-"
+      op[length(op) + 1L] <- row
+      i <- i + (row != "+")
+      j <- j + (row != "-")
+    }
+    op <- c(op, rep("-", n - i + 1L), rep("+", m - j + 1L))
+  }
+  c(rep("=", start), op, rep("=", end))
+}
+
+# Which numbers in the lines of one form move, beside those `known` to. Times of few digits can be
+# the same values in both runs of a version, as 0.01 and 0.02 s in one and 0.02 and 0.01 s in the
+# other, so that neither run lacks one. What moves is then what the runs have to leave out to print
+# the same lines (or one of them some more):
+# - of the `timed` numbers, one that is enough, or the only two that are, or all. But lines can come
+#   in the order of their times, which leaves the times in the same order in both runs and the
+#   results not, and a steady number can have a unit of time as well, as in `after 5 s: 3 events`.
+#   So it is not known where another number is enough that has as few values as the timed ones, and
+#   without which the lines are in the same order;
+# - or else one other number: of several, one without which the lines are in the same order, and of
+#   these the one with the fewest values, but none where another one has as few;
+# - or else two numbers, if no other two are enough, or all timed ones and another number, if no
+#   other is enough with them.
+# `value` has a row for each line, of the run `run`, and a column for each number.
+moving_numbers <- function(value, run, known, timed) {
+  left <- which(!known)
+  same <- function(out) {
+    s <- do.call(paste, c(list(rep("", nrow(value))), lapply(setdiff(left, out), function(q) value[, q])))
+    # (lines that nothing tells apart any more are the same of necessity)
+    if (length(unique(s)) == 1L && !all(timed[out])) return(c(FALSE, FALSE))
+    of_version <- lapply(c(1L, 3L), function(r) {
+      a <- s[run == r]
+      b <- s[run == r + 1L]
+      p <- pair_forms(a, b)
+      n <- seq_len(min(length(a), length(b)))
+      c(all(p$x) || all(p$y), all(a[n] == b[n]))
+    })
+    of_version[[1L]] & of_version[[2L]]
+  }
+  only <- function(sets) {
+    fits <- Filter(function(out) same(out)[1L], sets)
+    if (length(fits) == 1L) fits[[1L]]
+  }
+  pairs <- function(of) if (length(of) %in% 3:12) utils::combn(of, 2L, simplify = FALSE)
+  values <- function(out) length(unique(do.call(paste, lapply(out, function(q) value[, q]))))
+
+  one <- vapply(left, same, c(NA, NA))
+  count <- vapply(left, values, 0L)
+  fits <- order(!one[2L, ], count)
+  fits <- fits[one[1L, fits]]
+  other <- fits[!timed[left[fits]]]
+  timely <- fits[timed[left[fits]]]
+  times <- left[timed[left]]
+  move <- if (length(times) && same(times)[1L]) {
+    if (all(count[other[one[2L, other]]] > values(times))) {
+      if (length(timely)) left[timely[1L]] else {
+        two <- only(pairs(times))
+        if (length(two)) two else times
+      }
+    }
+  } else if (length(other)) {
+    if (sum(count[other] <= count[other[1L]]) == 1L) left[other[1L]]
+  } else {
+    only(if (length(times)) lapply(setdiff(left, times), c, times) else pairs(left))
+  }
+  known[move] <- TRUE
+  known
+}
+
+# What a small diff has in place of a number that differs from run to run, as a time does. In
+# a rule it stands for any number (same_lines()).
+random_number <- "<number>"
+
+# The lines of each of the four runs `runs` (`line`), and what told_rows() needs to know of them:
+# - `key`: the same for lines that say the same, which have the same form and the same numbers
+#   within `tol`, but for the numbers that move from run to run, as a time does;
+# - `random`: whether the other run of the version has another line in its place. The lines of a
+#   form are taken in order, or, where one run prints more of them, by what they say. Among
+#   these lines a number moves where the run with fewer lines of the form, or as many, has one
+#   that the other run lacks: in `fold 1: 0.51 s` and `fold 2: 0.62 s` the time moves and the
+#   fold does not, also when one run prints them in another order or prints a fold more. Of the
+#   numbers of which neither run lacks one, moving_numbers() says which move;
+# - `loose`: the key that a line has, or would have, without the numbers that move. A line whose
+#   number does not move can be a time that is the same by chance, but not where each version has
+#   one that the other lacks and they print another number of such lines, or as many whose number
+#   moves, none of which says the same: `[1] 71` that is `[1] 75` now has changed, beside a new
+#   `[1] 0.46` as well as beside one that both print. Its key stays as it is, as does that of each
+#   line that says the same;
+# - `beyond`: how many lines of its key both runs of its version print beyond either of the other,
+#   and `surplus`: how many lines of its `form`;
+# - `held`: the line as a rule holds it, with <number> for a number that moves.
+line_keys <- function(runs, tol) {
+  lines <- as_utf8(unlist(runs))
+  run <- rep(seq_along(runs), lengths(runs))
+  twin <- run - 1L + 2L * (run %% 2L)  # the other run of the same version
+  u <- unique(lines)
+  id <- match(lines, u)
+  parts <- line_parts(u)
+  form <- paste(lengths(parts$numbers), parts$form)  # (a `#` can be one that the line itself has)
+  form <- match(form, form)
+  numbers <- split(seq_along(unlist(parts$numbers)), rep(factor(seq_along(u)), lengths(parts$numbers)))
+  place <- rep(form, lengths(numbers)) * (max(lengths(numbers), 0L) + 1) + sequence(lengths(numbers))
+  x <- as.character(unlist(parts$numbers))
+  timed <- unlist(parts$timed)
+  value <- number_codes(place, x, tol)
+  # (decimals after a comma as "0.05": what is before it is a number of its own, but for its sign)
+  whole <- whole_numbers(u, x, parts$at)
+  k <- which(place %in% place[says_more(whole)])
+  whole <- ifelse(is.na(whole), x, sub("^(-(?=0+[.]))?.*?([.]0*[1-9])", "\\10\\2", whole, perl = TRUE))[k]
+  whole <- paste(value[k], number_codes(place[k], whole, tol))
+  value[k] <- length(x) + match(whole, whole)
+  says <- function(value) paste(form, vapply(numbers, function(k) paste(value[k], collapse = " "), ""))
+  # for each line, how many lines of the same `x` its run prints up to it, and run `r` in all
+  in_run <- function(x, r) x + 2L * length(u) * (r - 1L)
+  nth <- function(x) rank_in_group(in_run(x, run))
+  count <- function(x, r, which = TRUE) tabulate(in_run(x, run)[which], 8L * length(u))[in_run(x, r)]
+
+  of_form <- form[id]
+  exact <- match(says(value), says(value))[id]
+  other <- match(paste(in_run(of_form, twin), nth(of_form)), paste(in_run(of_form, run), nth(of_form)))
+  random <- ifelse(count(of_form, run) == count(of_form, twin), exact != exact[other], nth(exact) > count(exact, twin))
+  moving <- place %in% unlist(lapply(c(1L, 3L), function(r) {
+    x <- unlist(numbers[id[random & run == r]])
+    y <- unlist(numbers[id[random & run == r + 1L]])
+    p <- unique(place[c(x, y)])
+    times <- function(k) tabulate(match(place[k], p), length(p))
+    lacks <- function(k, other) p %in% place[other[!value[other] %in% value[k]]]
+    p[times(x) <= times(y) & lacks(y, x) | times(y) <= times(x) & lacks(x, y)]
+  }))
+  # (the forms of which each run of a version still prints lines that the other does not)
+  same <- says(ifelse(moving, 0L, value))
+  same <- match(same, same)[id]
+  lacking <- in_run(of_form, run)[nth(same) > count(same, twin)]
+  open <- unique(of_form[in_run(of_form, run) %in% lacking & in_run(of_form, twin) %in% lacking])
+  moving <- moving | place %in% unlist(lapply(open, function(f) {
+    k <- which(of_form == f)
+    at <- do.call(rbind, numbers[id[k]])
+    if (length(at) * ncol(at)^2 > 2e7) return(NULL)  # (would take long)
+    place[at[1L, moving_numbers(matrix(value[at], nrow(at)), run[k], moving[at[1L, ]], timed[at[1L, ]])]]
+  }))
+  keys <- list(says(value), says(ifelse(moving, 0L, value)))
+  keys <- lapply(keys, function(k) match(k, unique(unlist(keys)))[id])
+  key <- ifelse(random, keys[[2L]], keys[[1L]])
+  first <- ifelse(run <= 2L, 3L, 1L)  # the first run of the other version
+  beyond <- pmin(count(key, run), count(key, twin)) - pmax(count(key, first), count(key, first + 1L))
+  loose <- keys[[2L]]
+  lone <- ifelse(random | nth(key) <= count(key, first), NA, loose)  # those the other version lacks
+  as_many <- count(loose, run, random) == count(loose, first, random) & !exact %in% exact[random]
+  k <- which((count(loose, run) != count(loose, first) | as_many) & nth(lone) <= count(lone, first))
+  loose <- ifelse(key %in% key[k], key, loose)
+  held <- u
+  regmatches(held, parts$at) <- lapply(seq_along(u), function(l) {
+    ifelse(moving[numbers[[l]]], random_number, parts$numbers[[l]])
+  })
+  Encoding(held) <- "UTF-8"
+  surplus <- pmin(count(of_form, run), count(of_form, twin)) - pmax(count(of_form, first), count(of_form, first + 1L))
+  known <- list(line = lines, key = key, random = random, loose = loose, beyond = beyond, form = of_form,
+                surplus = surplus, held = ifelse(random, held[id], lines))
+  lapply(seq_along(runs), function(r) lapply(known, `[`, run == r))
+}
+
+# The numbers of each of the lines `s` (`numbers`), where they are (`at`, from gregexpr()), which
+# have a unit of time behind them (`timed`), and the line's form: the line with `#` for each. A
+# time of day with its date or its seconds is one number, as two runs have the same hour, and so is
+# <number>. The blanks that summary() of a data frame puts before a number as its column gets wider
+# (`Min.   :1.00`) are not in the form.
+line_parts <- function(s) {
+  day <- "[0-9]{1,4}[-./][0-9]{1,2}[-./][0-9]{1,4}[T ]"
+  seconds <- ":[0-9]{2}(?:[.][0-9]+)?"
+  clock <- sprintf("(?<![0-9:.])(?:(?:%1$s)?%2$s%3$s|%1$s%2$s|%4$s%2$s%3$s [0-9]{4})(?![0-9:])",
+                   day, "[0-9]{1,2}:[0-9]{2}", seconds, "[A-Z][a-z]{2} [A-Z][a-z]{2} [ 0-9][0-9] ")
+  re <- paste(random_number, clock, number_re(), sep = "|")
+  at <- gregexpr(re, s, perl = TRUE, useBytes = TRUE)  # (quick also in long text that is not ASCII)
+  form <- gsub("\\s+", " ", trimws(gsub(re, "#", s, perl = TRUE)))
+  # (no letter comes after a unit, which can be any byte that is not ASCII)
+  unit <- "(?:[mnu]?s|(?:m|milli)?sec(?:ond)?s?|min(?:ute)?s?|h(?:(?:ou)?rs?)?)(?![A-Za-z0-9_\\x80-\\xff])"
+  timed <- gregexpr(sprintf("(?:%s)(?=(?:,[0-9]+)?\\s*%s)", re, unit), s, perl = TRUE, useBytes = TRUE)
+  list(numbers = regmatches(s, at), at = at, timed = Map(function(m, t) m[m > 0L] %in% t, at, timed),
+       form = gsub(": #", ":#", form, fixed = TRUE))
+}
+
+# A code for each of the numbers `x`: the same for those at the same `place` that are the same
+# within `tol`, as digits_within() has it.
+number_codes <- function(place, x, tol) {
+  value <- suppressWarnings(as.numeric(x))
+  id <- paste(place, x)
+  k <- which(!duplicated(id))
+  k <- k[order(place[k], value[k])]
+  code <- integer(length(k))
+  first <- k[1L]  # the smallest of those with the same code
+  for (i in seq_along(k)) {
+    apart <- abs(value[k[i]] - value[first])
+    if (place[k[i]] != place[first] || !(x[k[i]] == x[first] || is.finite(apart) &&
+                                         apart <= max(1e-10, tol * abs(value[c(first, k[i])])))) first <- k[i]
+    code[i] <- first
+  }
+  code[match(id, id[k])]
+}
+
+# The rows of told_rows() as a small diff, NULL without any; of rows of line_diff(), which have
+# no lines for a rule, the lines themselves. An empty line parts a line that is gone from one
+# that is new at another place, which would read as the one that replaced it.
+changed_text <- function(rows) {
+  if (!length(rows)) return(NULL)
+  op <- vapply(rows, `[[`, "", 1L)
+  side <- function(from_end, none) ifelse(op == none, NA, vapply(rows, function(r) r[[length(r) - from_end]], ""))
+  small_diff(side(1L, "+"), side(0L, "-"), apart = which(op == "-" & c(op[-1L], "") == "+"))
+}
+
+# Texts of the two versions as a small diff: each line of `a` after "- ", each of `b` after
+# "+ ", and below the text of `a` the one of `b` that replaced it. NA is no text. Below the
+# elements `apart` of `a` comes an empty line.
+small_diff <- function(a, b, apart = integer()) {
+  marked <- function(x, sign) {
+    # (a line end more, as strsplit() drops an empty last line)
+    l <- strsplit(paste0(as_utf8(x), "\n"), "\n", fixed = TRUE)
+    l <- vapply(l, function(l) paste(ifelse(nzchar(l), paste(sign, l), sign), collapse = "\n"), "")
+    ifelse(is.na(x), NA_character_, l)
+  }
+  both <- rbind(marked(a, "-"), marked(b, "+"))
+  both[2L, apart] <- ""
+  paste(both[!is.na(both)], collapse = "\n")
+}
+
+# The change of a text as a small diff where the candidate's text says too little for a rule:
+# an empty one and one with a wildcard would accept others.
+text_lines <- function(base, cand) {
+  cand <- as_utf8(cand)
+  if (is.na(cand) || !(cand %in% c("", "NA") || grepl("[*?]", cand) || startsWith(cand, diff_mark))) return(NA_character_)
+  small_diff(base, cand)
+}
+
 # Numbers that moved (relative change above tol, an NA appearing or going away, or an
 # infinite value becoming finite or changing sign), tiny differences below tol
 # (counted), changed short strings, paths one side lacks (what a longer or shorter
@@ -1189,7 +1611,8 @@ value_diff <- function(va, vb, tol) {
 # with rows, a length with a length) unless the class is the same, and names only where
 # the size is: more or fewer elements already say so. Names are compared as a set, since
 # rows and elements are matched by name. A list whose element names struct_paths() found
-# added or removed (`elements`) is labelled field_added or field_removed, not again here.
+# added or removed (`elements`) is labelled field_added or field_removed, and again here only
+# where those do not say it all (`listed`).
 shape_diff <- function(a, b, noisy = character(), elements = character()) {
   rows <- list()
   j <- match(a$path, b$path)
@@ -1202,41 +1625,84 @@ shape_diff <- function(a, b, noisy = character(), elements = character()) {
   }
   for (i in which(!is.na(j) & !a$path %in% noisy)) {
     k <- j[i]
-    add <- function(base, cand, what) rows[[length(rows) + 1L]] <<- list(a$path[i], base, cand, what)
+    keys <- list(a$keys[[i]], b$keys[[k]])
+    # (where one version's names are not recorded, which are gone or new is not known)
+    if (anyNA(unlist(keys))) keys <- list(NULL, NULL)
+    # (in the same order in every session)
+    only_in <- function(x, y) sort(as.character(setdiff(x, y)), method = "radix")
+    gone <- only_in(keys[[1L]], keys[[2L]])
+    new <- only_in(keys[[2L]], keys[[1L]])
+    parent <- if (a$path[i] == "(value)") "" else paste0(a$path[i], a$sep[i])
+    named <- length(c(gone, new)) > 0L
+    # (those say it all where the candidate's elements have names, and the baseline's, if it has any)
+    has_names <- lengths(keys) > 0L | c(a$size[i] %in% "length 0", FALSE)
+    listed <- named && all(has_names) && identical(a$sep[i], b$sep[k]) && !is.na(a$sep[i]) &&
+      all(paste0(parent, c(gone, new)) %in% elements)
+    text <- function(max) c(names_text(gone, keys[[1L]], max), names_text(new, keys[[2L]], max))
     same_class <- a$class[i] == b$class[k] || (all_na(a$class[i]) && is_plain(b$class[k])) ||
       (all_na(b$class[k]) && is_plain(a$class[i]))
-    if (!same_class) add(sub(" (NA)", "", a$class[i], fixed = TRUE), sub(" (NA)", "", b$class[k], fixed = TRUE), "class")
-    gone <- setdiff(a$keys[[i]], b$keys[[k]])
-    new <- setdiff(b$keys[[k]], a$keys[[i]])
-    parent <- if (a$path[i] == "(value)") "" else paste0(a$path[i], a$sep[i])
-    if (length(c(gone, new)) && !is.na(a$sep[i]) && all(paste0(parent, c(gone, new)) %in% elements)) next
     sizes <- c(a$size[i], b$size[k])
+    same_sort <- same_class || identical(sort_of(sizes[1L]), sort_of(sizes[2L]))
+    # a rule needs all the names, as a class or a size does not say which have changed with it,
+    # and the sizes that get no row of their own, as that of what was NULL
+    all <- if (!listed) rbind(if (!same_sort) sizes, if (named) text(Inf))
+    add <- function(base, cand, what) {
+      change <- if (what != "names") c(base, cand)
+      lines <- small_diff(c(change[1L], all[, 1L]), c(change[2L], all[, 2L]))
+      rows[[length(rows) + 1L]] <<- list(a$path[i], base, cand, what, lines)
+    }
+    if (!same_class) add(sub(" (NA)", "", a$class[i], fixed = TRUE), sub(" (NA)", "", b$class[k], fixed = TRUE), "class")
+    if (listed) next
     if (!anyNA(sizes) && sizes[1] != sizes[2]) {
-      if (same_class || sort_of(sizes[1]) == sort_of(sizes[2])) add(sizes[1], sizes[2], "size")
-    } else if (same_class && length(c(gone, new))) {
-      add(names_text(gone, a$keys[[i]]), names_text(new, b$keys[[k]]), "names")
+      if (same_sort) add(sizes[1], sizes[2], "size")
+    } else if (same_class && named) {
+      few <- text(5L)
+      add(few[1L], few[2L], "names")
     }
   }
   rows
 }
 
 # The first few of the names only one version has.
-names_text <- function(x, all, max = 5L) {
+names_text <- function(x, all, max) {
   if (is.null(all)) return("no names")
   if (!length(x)) return("no such names")
   paste0(paste(utils::head(x, max), collapse = ", "),
          if (length(x) > max) sprintf(" and %d more", length(x) - max) else "")
 }
 
-# The objects whose size shape_diff() reports changed (`rows`) and whose elements have no
-# names to be matched by: vectors (`vectors`) and tables (`tables`, whose rows can still
-# be keyed by a column; text_in_order() sees that from their paths).
+# The objects that shape_diff() reports changed (`rows`), that have a size in both versions and
+# whose elements have no names in both versions to be matched by: vectors (`vectors`) and
+# tables (`tables`, whose rows can still be keyed by a column; text_in_order() sees that from
+# their paths). `a` and `b` are the runner's shapes, which it needs too.
 resized_objects <- function(rows, a, b) {
-  size <- Filter(function(r) r[[4]] == "size", rows %||% list())
-  path <- vapply(size, `[[`, "", 1L)
-  is_table <- grepl(" rows?$", vapply(size, `[[`, "", 2L)) & grepl(" rows?$", vapply(size, `[[`, "", 3L))
-  named <- c(a$path[lengths(a$keys) > 0L], b$path[lengths(b$keys) > 0L])
-  list(vectors = setdiff(path[!is_table], named), tables = path[is_table])
+  path <- unique(vapply(rows %||% list(), `[[`, "", 1L))
+  size <- function(s, path) s$size[match(path, s$path)]
+  path <- path[!is.na(size(a, path)) & !is.na(size(b, path))]
+  is_table <- grepl(" rows?$", size(a, path)) & grepl(" rows?$", size(b, path))
+  named <- intersect(a$path[lengths(a$keys) > 0L], b$path[lengths(b$keys) > 0L])
+  list(vectors = setdiff(path[!is_table], named), tables = path[is_table], shapes = list(a, b))
+}
+
+# The elements of a vector, or of one column of a table, in order, as rows of a run's values
+# `v`: NULL unless all are known and text. `s` are the run's shapes, `path` is where the
+# elements are and `object` the vector or the table itself. They are looked up by their
+# names, or by their places without any. The column that gives the rows of a table their
+# names (row_keys() in the runner) is not among the values: its elements are those names.
+elements_in_order <- function(v, s, path, object) {
+  i <- match(object, s$path)
+  n <- as.numeric(gsub("[^0-9]", "", s$size[i]))
+  keys <- s$keys[[i]]
+  at <- sprintf("%s[%s]", if (path == "(value)") "" else path, keys %||% if (n <= nrow(v)) seq_len(n))
+  if (is.null(keys) && n == 1) at <- path
+  if (length(at) != n || anyNA(keys)) return(NULL)  # as over a size cap
+  # (of a name that occurs twice, the second is `x[a]#2` and its key `a#2`)
+  k <- match(at, sub("\\](#[0-9]+)$", "\\1]", v$path))
+  text <- s$class[match(path, s$path)] %in% c("character", "factor", "ordered/factor")
+  found <- if (!anyNA(k)) v[k, ] else if (all(is.na(k)) && text && length(keys)) {
+    data.frame(path = NA_character_, value = NA_real_, text = keys, stringsAsFactors = FALSE)
+  }
+  if (all(is.na(found$value))) found
 }
 
 # The text of the vectors and table columns in `resized` (from resized_objects()) matched
@@ -1245,38 +1711,89 @@ resized_objects <- function(rows, a, b) {
 # Returns, as value_diff() does, the text that was replaced (`text_changed`, by its place
 # in `va`) and what only one side has (`only_base`, `only_cand`, by its own place), without
 # the paths in `noise`, and the paths of all the elements it matched (`base`, `cand`).
+# `texts` says, as a small diff for each of the objects, which texts are gone and which are
+# new, as a size does not. Where the elements have names in one version only, by which none
+# is compared, the replaced ones are among them.
 text_in_order <- function(va, vb, resized, noise) {
-  out <- list(base = character(), cand = character(), text_changed = list(), only_base = list(), only_cand = list())
-  if (!length(unlist(resized))) return(out)
-  # (a step's value has no name: its elements are `[3]`, its columns' `col[3]`)
-  columns_of <- sub("^\\(value\\)\\$$", "", sprintf("%s$", resized$tables))
-  # the elements numbered by place, by the object they are in (`x[3]` is in `x`)
+  out <- list(base = character(), cand = character(), text_changed = list(), only_base = list(), only_cand = list(),
+              texts = list())
+  if (!length(c(resized$vectors, resized$tables))) return(out)
+  # the elements numbered by place, by the object they are in (`x[3]` is in `x`, and an only
+  # element is `x`), in the order of the values, which is the same in every session
   by_object <- function(v) {
     k <- grep("\\[[0-9]+\\]$", v$path)
     obj <- sub("\\[[0-9]+\\]$", "", v$path[k])
-    split(k, ifelse(nzchar(obj), obj, "(value)"))
+    only <- which(v$path %in% resized$vectors)
+    obj <- c(ifelse(nzchar(obj), obj, "(value)"), v$path[only])
+    split(c(k, only), factor(obj, unique(obj[order(c(k, only))])))
   }
   in_a <- by_object(va)
   in_b <- by_object(vb)
-  for (obj in intersect(names(in_a), names(in_b))) {
-    if (!obj %in% resized$vectors && !any(startsWith(obj, columns_of))) next
-    a <- va[in_a[[obj]], ]
-    b <- vb[in_b[[obj]], ]
-    by_place <- function(v) identical(v$path, sprintf("%s[%d]", if (obj == "(value)") "" else obj, seq_len(nrow(v))))
-    if (!all(is.na(c(a$value, b$value))) || !by_place(a) || !by_place(b) || nrow(a) == nrow(b)) next
+  # which elements of `a` and `b` belong together, as the rows of a line diff do
+  match_up <- function(a, b) {
     # (as codes, so that NA is a text like any other)
     texts <- unique(c(a$text, b$text))
     code <- function(v) as.character(match(v$text, texts))
     op <- vapply(line_diff(code(a), code(b)), `[[`, "", 1L)
     i <- cumsum(op != "+")
     j <- cumsum(op != "-")
-    quiet <- (op != "+" & a$path[pmax(i, 1L)] %in% noise$base) | (op != "-" & b$path[pmax(j, 1L)] %in% noise$cand)
-    rows <- function(sign, make) lapply(which(op == sign & !quiet), make)
-    out$base <- c(out$base, a$path)
-    out$cand <- c(out$cand, b$path)
-    out$text_changed <- c(out$text_changed, rows("~", function(k) list(a$path[i[k]], a$text[i[k]], b$text[j[k]])))
-    out$only_base <- c(out$only_base, rows("-", function(k) list(a$path[i[k]], NA_real_, a$text[i[k]])))
-    out$only_cand <- c(out$only_cand, rows("+", function(k) list(b$path[j[k]], NA_real_, b$text[j[k]])))
+    list(op = op, i = i, j = j, random_a = op != "+" & a$path[pmax(i, 1L)] %in% noise$base,
+         random_b = op != "-" & b$path[pmax(j, 1L)] %in% noise$cand)
+  }
+  # the vector itself, or the innermost table that has it for a column, as columns have no size
+  # of their own (a step's value has no name: its elements are `[3]`, its columns' `col[3]`)
+  sizes <- do.call(rbind, lapply(resized$shapes, function(s) data.frame(path = s$path, size = s$size)))
+  tables <- sizes$path[grepl(" rows?$", sizes$size)]
+  columns_of <- sub("^\\(value\\)\\$$", "", sprintf("%s$", tables))
+  # (`x[3]` can be of an `x` that is assigned, or of the column `x` of a table that is shown: of
+  # the first where there are as many as its size says)
+  size_of <- function(obj) {
+    vapply(resized$shapes, function(s) sum(as.numeric(gsub("[^0-9]", "", s$size[s$path %in% obj])), na.rm = TRUE), 0)
+  }
+  object_of <- function(obj) {
+    if (obj %in% resized$vectors || all(size_of(obj) == c(length(in_a[[obj]]), length(in_b[[obj]])))) return(obj)
+    k <- which(startsWith(obj, columns_of))
+    tables[k[which.max(nchar(columns_of[k]))]]
+  }
+  has_names <- function(s, of) {
+    keys <- s$keys[[match(of, s$path)]]
+    !is.null(keys) && !identical(keys, as.character(seq_along(keys)))
+  }
+  for (obj in union(names(in_a), names(in_b))) {
+    of <- object_of(obj)
+    if (!any(of %in% c(resized$vectors, resized$tables))) next
+    a <- va[in_a[[obj]], ]
+    b <- vb[in_b[[obj]], ]
+    by_place <- function(v) {
+      identical(v$path, obj) || identical(v$path, sprintf("%s[%d]", if (obj == "(value)") "" else obj, seq_len(nrow(v))))
+    }
+    if (nrow(a) == nrow(b) && by_place(a) && by_place(b)) next  # each has a row of its own
+    in_place <- all(is.na(c(a$value, b$value))) && by_place(a) && by_place(b)
+    if (in_place) {
+      m <- match_up(a, b)
+      rows <- function(sign, make) {
+        lapply(which(m$op == sign & !m$random_a & !m$random_b), function(k) make(m$i[k], m$j[k]))
+      }
+      out$base <- c(out$base, a$path)
+      out$cand <- c(out$cand, b$path)
+      out$text_changed <- c(out$text_changed, rows("~", function(i, j) list(a$path[i], a$text[i], b$text[j])))
+      out$only_base <- c(out$only_base, rows("-", function(i, j) list(a$path[i], NA_real_, a$text[i])))
+      out$only_cand <- c(out$only_cand, rows("+", function(i, j) list(b$path[j], NA_real_, b$text[j])))
+    }
+    # (of rows with names in both versions, the names say which are gone or new)
+    if (all(vapply(resized$shapes, has_names, NA, of))) next
+    all_a <- elements_in_order(va, resized$shapes[[1L]], obj, of)
+    all_b <- elements_in_order(vb, resized$shapes[[2L]], obj, of)
+    if (is.null(all_a) || is.null(all_b)) next
+    m <- match_up(all_a, all_b)
+    # (a replaced text has a row of its own where these are the elements matched above, unless
+    # the other version's differs from run to run)
+    own_rows <- in_place && identical(a$path, all_a$path) && identical(b$path, all_b$path)
+    told <- m$op != "=" & !(own_rows & m$op == "~" & !m$random_a & !m$random_b)
+    text <- function(x) ifelse(is.na(x), "NA", x)
+    gone <- text(all_a$text[m$i[told & m$op != "+" & !m$random_a]])
+    new <- text(all_b$text[m$j[told & m$op != "-" & !m$random_b]])
+    out$texts[[of]] <- c(out$texts[[of]], if (length(gone)) small_diff(gone, NA), if (length(new)) small_diff(NA, new))
   }
   out
 }
@@ -1292,9 +1809,16 @@ moved_values <- function(base, cand, noise, tol, resized = list()) {
   noisy <- unique(unlist(noise))
   compare <- function(va, vb) {
     text <- text_in_order(va, vb, resized, noise)
-    keep <- function(v, matched) v[!v$path %in% c(noisy, matched), , drop = FALSE]
+    # (an only element, `x`, is compared with the first of several, `x[1]`)
+    keep <- function(v, matched) {
+      v <- v[!v$path %in% c(noisy, matched), , drop = FALSE]
+      only <- v$path %in% setdiff(resized$vectors, intersect(va$path, vb$path))
+      v$path[only] <- sprintf("%s[1]", sub("^\\(value\\)$", "", v$path[only]))
+      v
+    }
     d <- value_diff(keep(va, text$base), keep(vb, text$cand), tol)
-    if (!length(text$base)) return(d)
+    d$texts <- if (length(text$texts)) text$texts
+    if (!length(c(text$base, text$cand))) return(d)
     paths <- unique(c(va$path, vb$path))
     for (part in c("text_changed", "only_base", "only_cand")) {
       rows <- c(d[[part]], text[[part]])
@@ -1327,7 +1851,10 @@ rel_change <- function(a, b) {
   (b - a) / abs(a)
 }
 
-fmt_num <- function(v) if (is.na(v)) "NA" else format(v, digits = 7)
+# (with the digits that tell apart two numbers further from each other than `tol`)
+fmt_num <- function(v, tol = 1e-4) {
+  if (is.na(v)) "NA" else format(v, digits = min(15, max(7, ceiling(-log10(tol)) + 1)))
+}
 
 fmt_sec <- function(s) sprintf("%.3f s", s)
 

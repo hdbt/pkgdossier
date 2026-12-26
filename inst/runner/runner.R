@@ -1141,7 +1141,8 @@ flatten_values <- function(x, root, max_depth, a) {
     # steps itself
     if (is.null(x) || is.function(x) || is.environment(x) || is.language(x) ||
         inherits(x, c(a$skip_classes, "proc_time"))) {
-      shape(x, path, size = if (is.data.frame(x)) count_text(nrow(x), "row") else NA_character_)
+      shape(x, path, size = if (is.data.frame(x)) count_text(nrow(x), "row") else NA_character_,
+            keys = if (inherits(x, a$skip_classes)) NA)
       return(invisible())
     }
     if (inherits(x, "S7_object")) {
@@ -1161,7 +1162,7 @@ flatten_values <- function(x, root, max_depth, a) {
       n <- nrow(x)
       small <- n <= a$max_rows
       key <- if (small && n > 0L) row_keys(x)
-      shape(x, path, size = count_text(n, "row"), keys = if (small) key)
+      shape(x, path, size = count_text(n, "row"), keys = if (small) key else NA)
       cols <- utf8_safe(names(x))
       for (j in seq_along(cols)) shape(x[[j]], join(path, cols[j]))
       if (!small) cap("%s: data frame with %d rows (cap %d)", label(path), n, a$max_rows)
@@ -1192,7 +1193,7 @@ flatten_values <- function(x, root, max_depth, a) {
       rn <- if (!is.null(rownames(x))) utf8_safe(rownames(x))
       cn <- if (!is.null(colnames(x))) utf8_safe(colnames(x))
       keys <- c(if (!is.null(rn)) sprintf("[%s,]", rn), if (!is.null(cn)) sprintf("[,%s]", cn))
-      shape(x, path, size = size_text(x), keys = if (small) keys)
+      shape(x, path, size = size_text(x), keys = if (small || is.null(keys)) keys else NA)
       if (!small) {
         cap("%s: %d x %d matrix (cap %d cells)", label(path), nrow(x), ncol(x), a$max_cells)
         return(invisible())
@@ -1205,7 +1206,7 @@ flatten_values <- function(x, root, max_depth, a) {
     small <- n <= a$max_length
     nms <- names(x)
     if (!is.null(nms)) nms <- ifelse(is.na(nms) | !nzchar(nms), seq_len(n), utf8_safe(nms))
-    shape(x, path, size = size_text(x), keys = if (small) nms)
+    shape(x, path, size = size_text(x), keys = if (small || is.null(nms)) nms else NA)
     if (!small) {
       cap("%s: vector of length %d (cap %d)", label(path), n, a$max_length)
       return(invisible())
@@ -1223,8 +1224,9 @@ flatten_values <- function(x, root, max_depth, a) {
 
 # The shapes of a step's objects, joined. As parallel vectors: where each object is
 # (`path`), its class, its size (NA where it has none to compare) and its names, the
-# keys of its rows or the names of its slots (`keys`, NULL without any). `sep` is what
-# joins a key to the path in struct_paths() ("$" or "@"), NA where keys are no elements.
+# keys of its rows or the names of its slots (`keys`, NULL without any, NA where they are
+# not recorded, as over a size cap). `sep` is what joins a key to the path in
+# struct_paths() ("$" or "@"), NA where keys are no elements.
 join_shapes <- function(shapes) {
   none <- list(path = character(), class = character(), size = character(), sep = character(), keys = list())
   out <- do.call(Map, c(list(f = c), list(none), shapes))

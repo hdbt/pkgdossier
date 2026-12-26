@@ -267,7 +267,10 @@ test_that("repeated element names give distinct paths and no false changes", {
 
 test_that("printed changes confined to digits within tol are recognised", {
   ld <- pkgdossier:::line_diff
-  only <- pkgdossier:::digits_only
+  only <- function(rows, tol) {
+    changed <- Filter(function(r) r[[1]] != "=", rows)
+    length(changed) > 0L && !length(pkgdossier:::beyond_tol(changed, tol))
+  }
   expect_true(only(ld(c("Estimate  1.23456", "n = 20"), c("Estimate  1.23457", "n = 20")), 1e-4))
   expect_true(only(ld("x  0.99999  -2.5e-03", "x  1.00000  -2.5e-03"), 1e-4))  # widths move
   expect_false(only(ld("|=====     |", "|========  |"), 1e-4))                    # a longer bar

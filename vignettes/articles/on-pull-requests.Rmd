@@ -81,15 +81,19 @@ rules in `dev/dossier/accepted.csv`, committed with the pull request, so reviewe
 see what was accepted and why in the diff.
 
 Write the rules with `accept_differences()` after running the dossier on the pull
-request's branch (see [Before a release](before-a-release.html)), or by hand, from
-the comment. A rule has six columns. The first five are matched against a
-difference, and an empty field or `*` matches anything:
+request's branch (see [Before a release](before-a-release.html)), or by hand, from the
+comment's list. The list has the differences of severity 0 to 2; the others, such as
+changed output, are only counted there, and the report shows them. A rule has six
+columns. The first five are matched against a difference, and an empty field or `*`
+matches anything. (Only for changed output is an empty `cand` not the same as `*`: it
+stands for lines that are gone.) Write `*` also for the `...` at the end of a text that
+the comment has cut, and for a line break, which it shows as a blank:
 
 ```{r}
 rules <- file.path(tempdir(), "accepted.csv")   # in your repository: dev/dossier/accepted.csv
 writeLines(c(
   "kind,scenario,step,path,cand,reason",
-  "unstable,api,noisy,,*,noisy() re-seeds from the clock",
+  "unstable,api,noisy,,differs between runs,noisy() re-seeds from the clock",
   "argument_removed,(namespace),warn_gone,verbose,*,verbose had no effect"
 ), rules)
 ```

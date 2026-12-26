@@ -25,6 +25,7 @@ Imports:
     evaluate (>= 1.0.0),
     jsonlite,
     knitr,
+    methods,
     tools,
     utils
 Suggests:

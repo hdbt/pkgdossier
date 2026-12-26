@@ -28,8 +28,8 @@ each version (R version, dependency versions, machine, seed, repeats), machine
 load, the determinism check, the comparison's tolerances, and \code{news} (the NEWS
 file read, a note, and the bullets after the baseline's version);
 \item \code{differences}: one record per labelled difference, with the columns of
-\code{\link[=differences]{differences()}}; \code{differences_grouped}: one record per distinct change, as
-\code{differences(group = TRUE)};
+\code{\link[=differences]{differences()}}, and \code{differences_grouped}: one record per distinct change, as
+\code{differences(group = TRUE)}, both without \code{lines};
 \item \code{scenarios}: per scenario its \code{id}, \code{title}, \code{source}, \code{notes}, \code{not_run} chunks
 and \code{steps}. Each step holds \code{status}, \code{kinds}, the code, both versions' errors
 (\code{error}, \code{error_class}), \code{warnings}, console \code{transcript}, line diffs

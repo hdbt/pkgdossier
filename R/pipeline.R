@@ -271,5 +271,6 @@ check_compare_args <- function(args) {
     stop("`accept` must be a data frame or an existing CSV file written by accept_differences()",
          if (is.character(a)) paste0("; ", a[1], " does not exist"), ".", call. = FALSE)
   }
+  if (!is.null(a)) read_accept(a)  # stops at a rule that cannot be read
   invisible()
 }

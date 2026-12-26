@@ -14,7 +14,7 @@ api_diff <- function(base, cand) {
     rows[[length(rows) + 1L]] <<- data.frame(
       scenario = "(namespace)", step = fn, label = fn, kind = kind,
       severity = api_kinds()[[kind]], path = path, base = b, cand = c, rel_change = NA_real_,
-      detail = detail, stringsAsFactors = FALSE)
+      detail = detail, lines = text_lines(b, c), stringsAsFactors = FALSE)
   }
   if (is.null(base) || is.null(cand)) return(NULL)
   for (fn in setdiff(names(base), names(cand))) add(fn, "export_removed", fn, b = base[[fn]]$type)
