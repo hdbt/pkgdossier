@@ -42,6 +42,15 @@
   next comparison with "invalid regular expression". A `?` in a rule stands for one
   character on Windows too, where an emoji took two.
 
+* Text of any encoding in a step's result no longer stops `compare_runs()`, `print()`
+  and the reports, once `run_scenarios()` has made the runs anew. It could be a warning or
+  an error whose message R marks as "bytes", or a name of an element, a column or a row,
+  or a class, that is not valid UTF-8. Nor does a data frame with a column named `NA`, as
+  a cross table that counts missing values has one. Of two columns of a data frame with
+  the same name, each is compared; the first was read twice. So is a data frame with a text
+  column that has no name, of which nothing was compared, or one with the name `sep`, which
+  could fail the step.
+
 * A step that assigns a name anew is no longer matched to the NEWS bullets of the
   functions that made the name's old value: after `x <- f()`, the step `x <- g()` was
   said to use `f()` as well, so a bullet about `f()` cleared `no_news` for a new error

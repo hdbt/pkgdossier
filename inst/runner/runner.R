@@ -305,12 +305,12 @@ capture_step <- function(st, env, plotdir, stem, a) {
         # an error the vignette shows its readers is part of its output; one from a
         # package that is not installed stays an error, a problem with the scenario
         transcript <- c(transcript, split_lines(paste0("Error: ", message_of(o))))
-        shown[[length(shown) + 1L]] <- list(message = message_of(o), class = class(o))
+        shown[[length(shown) + 1L]] <- list(message = message_of(o), class = utf8_safe(class(o)))
       } else if (is.null(error)) {
-        error <- list(message = message_of(o), class = class(o))
+        error <- list(message = message_of(o), class = utf8_safe(class(o)))
       }
     } else if (inherits(o, "warning")) {
-      warnings[[length(warnings) + 1L]] <- list(message = message_of(o), class = class(o))
+      warnings[[length(warnings) + 1L]] <- list(message = message_of(o), class = utf8_safe(class(o)))
     } else if (inherits(o, "message")) {
       transcript <- c(transcript, split_lines(sub("\n$", "", message_of(o))))
     }
@@ -324,7 +324,7 @@ capture_step <- function(st, env, plotdir, stem, a) {
               shown_error_classes = lapply(shown, `[[`, "class"),
               elapsed = dt[["elapsed"]], cpu = dt[["user.self"]] + dt[["sys.self"]],
               n_values = length(vals), timing_shown = timing_shown,
-              class = if (length(vals)) class(vals[[length(vals)]]) else NULL)
+              class = if (length(vals)) utf8_safe(class(vals[[length(vals)]])) else NULL)
   files <- basename(stem_files[file.exists(stem_files)])
   rec$files <- files
   rec$plot_md5 <- unname(tools::md5sum(file.path(plotdir, files)))
@@ -423,19 +423,23 @@ mask_volatile <- function(x, a) {
 }
 
 # Text a step outputs can hold bytes that are not valid UTF-8 (a latin1 string, raw
-# bytes); they are shown as <xx> so that capture never fails on them.
+# bytes); they are shown as <xx> so that capture never fails on them. R's mark "bytes",
+# which conditions can carry, goes too: nchar(), setdiff() and what writes the reports
+# stop at a text that has it.
 utf8_safe <- function(x) {
   x <- enc2utf8(as.character(x))
+  Encoding(x[Encoding(x) == "bytes"]) <- "UTF-8"
   bad <- !is.na(x) & !validUTF8(x)
   if (any(bad)) x[bad] <- iconv(x[bad], "UTF-8", "UTF-8", sub = "byte")
   x
 }
 
-message_of <- function(cond) utf8_safe(conditionMessage(cond))
+# A condition's message as one text: it can hold several, or none.
+message_of <- function(cond) paste(utf8_safe(conditionMessage(cond)), collapse = "\n")
 
 # library(), loadNamespace() and `::` on a package that is not installed.
 missing_package_error <- function(cond) {
-  inherits(cond, "packageNotFoundError") || grepl("there is no package called", conditionMessage(cond))
+  inherits(cond, "packageNotFoundError") || grepl("there is no package called", message_of(cond))
 }
 
 split_lines <- function(x) {
@@ -896,9 +900,9 @@ visit <- function(x, path, depth, cx) {
     # attributes, which a long list can hold many of
     look <- which(vapply(x, is.recursive, NA, USE.NAMES = FALSE) | vapply(x, isS4, NA, USE.NAMES = FALSE))
     spend(cx, length(look))
-    nms <- names(x)
+    nms <- utf8_safe(names(x))
     for (i in look) {
-      el <- if (!is.null(nms) && !is.na(nms[i]) && nzchar(nms[i])) paste0(path, "$", nms[i]) else
+      el <- if (!is.na(nms[i]) && nzchar(nms[i])) paste0(path, "$", nms[i]) else
         paste0(path, "[[", i, "]]")
       visit(x[[i]], el, depth + 1L, cx)
     }
@@ -1075,17 +1079,16 @@ empty_values <- function() {
 # Data-frame rows are keyed by a unique character column where there is one, so a
 # reordered table still compares row by row.
 row_keys <- function(df) {
-  chr <- names(df)[vapply(df, function(v) is.character(v) || is.factor(v), logical(1))]
-  for (col in chr) {
-    k <- as.character(df[[col]])
-    if (!anyDuplicated(k) && !anyNA(k)) return(k)
-  }
-  if (length(chr) > 1L) {
-    k <- do.call(paste, c(lapply(df[chr], as.character), sep = "|"))
+  # (by their places, as a column can have no name, or that of an argument of paste())
+  chr <- which(vapply(df, function(v) is.character(v) || is.factor(v), logical(1), USE.NAMES = FALSE))
+  keys <- lapply(chr, function(j) utf8_safe(df[[j]]))
+  for (k in keys) if (!anyDuplicated(k) && !anyNA(k)) return(k)
+  if (length(keys) > 1L) {
+    k <- do.call(paste, c(keys, sep = "|"))
     if (!anyDuplicated(k)) return(k)
   }
-  rn <- rownames(df)
-  if (!is.null(rn) && !identical(rn, as.character(seq_len(nrow(df))))) return(rn)
+  rn <- utf8_safe(rownames(df))
+  if (length(rn) && !identical(rn, as.character(seq_len(nrow(df))))) return(rn)
   as.character(seq_len(nrow(df)))
 }
 
@@ -1120,7 +1123,9 @@ flatten_values <- function(x, root, max_depth, a) {
     s_sep[n] <<- sep
     s_keys[n] <<- list(if (length(keys)) number_duplicates(as.character(keys)))
   }
-  join <- function(path, nm, sep = "$") if (nzchar(path)) paste0(path, sep, nm) else nm
+  # (names go through utf8_safe(), and elements are read by their place: a name can hold
+  # any bytes)
+  join <- function(path, nm, sep = "$") if (nzchar(path)) paste0(path, sep, nm) else paste0(nm)
   label <- function(path) if (nzchar(path)) path else "(value)"
   cap <- function(...) capped <<- c(capped, sprintf(...))
   # the elements of a vector, noting the strings too long to compare
@@ -1156,21 +1161,22 @@ flatten_values <- function(x, root, max_depth, a) {
       n <- nrow(x)
       small <- n <= a$max_rows
       key <- if (small && n > 0L) row_keys(x)
-      shape(x, path, size = count_text(n, "row"), keys = key)
-      for (col in names(x)) shape(x[[col]], join(path, col))
+      shape(x, path, size = count_text(n, "row"), keys = if (small) key)
+      cols <- utf8_safe(names(x))
+      for (j in seq_along(cols)) shape(x[[j]], join(path, cols[j]))
       if (!small) cap("%s: data frame with %d rows (cap %d)", label(path), n, a$max_rows)
       if (!small || n == 0L) return(invisible())
-      for (col in names(x)) {
-        v <- x[[col]]
+      for (j in seq_along(cols)) {
+        v <- x[[j]]
         # (the column the rows are keyed by is in every path already)
-        if (!is.atomic(v) || ((is.character(v) || is.factor(v)) && identical(as.character(v), key))) next
-        add(sprintf("%s[%s]", join(path, col), key), cells_of(v[seq_len(n)], join(path, col)))
+        if (!is.atomic(v) || ((is.character(v) || is.factor(v)) && identical(utf8_safe(v), key))) next
+        add(sprintf("%s[%s]", join(path, cols[j]), key), cells_of(v[seq_len(n)], join(path, cols[j])))
       }
       return(invisible())
     }
     if (is.list(x) && !inherits(x, "POSIXlt")) {
       n <- length(x)
-      nms <- as.character(names(x))[seq_len(n)]
+      nms <- utf8_safe(names(x))[seq_len(n)]
       unnamed <- is.na(nms) | !nzchar(nms)
       nms[unnamed] <- paste0("[[", seq_len(n), "]]")[unnamed]
       shape(x, path, size = size_text(x), keys = if (!all(unnamed)) nms, sep = "$")
@@ -1183,11 +1189,10 @@ flatten_values <- function(x, root, max_depth, a) {
     n <- length(x)
     if (is.matrix(x)) {
       small <- n <= a$max_cells
-      rn <- rownames(x)
-      cn <- colnames(x)
-      shape(x, path, size = size_text(x), keys = if (small) {
-        c(if (!is.null(rn)) sprintf("[%s,]", rn), if (!is.null(cn)) sprintf("[,%s]", cn))
-      })
+      rn <- if (!is.null(rownames(x))) utf8_safe(rownames(x))
+      cn <- if (!is.null(colnames(x))) utf8_safe(colnames(x))
+      keys <- c(if (!is.null(rn)) sprintf("[%s,]", rn), if (!is.null(cn)) sprintf("[,%s]", cn))
+      shape(x, path, size = size_text(x), keys = if (small) keys)
       if (!small) {
         cap("%s: %d x %d matrix (cap %d cells)", label(path), nrow(x), ncol(x), a$max_cells)
         return(invisible())
@@ -1199,7 +1204,7 @@ flatten_values <- function(x, root, max_depth, a) {
     }
     small <- n <= a$max_length
     nms <- names(x)
-    if (!is.null(nms)) nms <- ifelse(is.na(nms) | !nzchar(nms), seq_len(n), nms)
+    if (!is.null(nms)) nms <- ifelse(is.na(nms) | !nzchar(nms), seq_len(n), utf8_safe(nms))
     shape(x, path, size = size_text(x), keys = if (small) nms)
     if (!small) {
       cap("%s: vector of length %d (cap %d)", label(path), n, a$max_length)
@@ -1232,7 +1237,7 @@ join_shapes <- function(shapes) {
 # so that shape_diff() can take it for a vector of another class.
 shape_class <- function(x) {
   if (is.logical(x) && !is.object(x) && is.null(dim(x)) && all(is.na(x))) return("logical (NA)")
-  cl <- as.character(class(x))
+  cl <- utf8_safe(class(x))
   cl[cl == "integer"] <- "numeric"
   paste(cl, collapse = "/")
 }
@@ -1304,7 +1309,7 @@ number_duplicates <- function(paths) {
 # and S7 properties) relies on. A data frame gives its columns as x$df$col.
 struct_paths <- function(x, path, skip, depth = 0L) {
   if (depth >= 3L || inherits(x, skip)) return(character())
-  join <- function(nm, sep = "$") if (nzchar(path)) paste0(path, sep, nm) else nm
+  join <- function(nm, sep = "$") if (nzchar(path)) paste0(path, sep, nm) else paste0(nm)
   if (inherits(x, "S7_object")) {
     out <- character()
     at <- attributes(x)  # (a computed property has a name but no stored value)
@@ -1322,14 +1327,22 @@ struct_paths <- function(x, path, skip, depth = 0L) {
     }
     return(out)
   }
-  if (!is.list(x)) return(character())
-  if (is.data.frame(x)) return(vapply(names(x), join, ""))
-  nms <- names(x)
-  if (is.null(nms)) return(character())
-  out <- character()
-  for (nm in unique(nms[!is.na(nms) & nzchar(nms)])) {
-    p <- join(nm)
-    out <- c(out, p, struct_paths(x[[nm]], p, skip, depth + 1L))
+  if (!is.list(x) || is.null(names(x))) return(character())
+  raw <- names(x)
+  nms <- utf8_safe(raw)
+  if (is.data.frame(x)) {
+    p <- vapply(nms, join, "", USE.NAMES = FALSE)
+    p[!nzchar(p)] <- "(no name)"  # (of a table that is shown: a rule with an empty path would match any)
+    return(p)
   }
-  unname(out)
+  out <- character()
+  for (i in which(!is.na(nms) & nzchar(nms) & !duplicated(nms))) {
+    p <- join(nms[i])
+    # by its name, or by its place where that is no name R finds. A class can have methods
+    # by which it has more names than elements. (Passed on, not kept in a variable: it can be
+    # an argument without a default, as in formals())
+    out <- c(out, p, struct_paths(tryCatch(if (identical(nms[i], raw[i])) x[[raw[i]]] else x[[i]],
+                                           error = function(e) NULL), p, skip, depth + 1L))
+  }
+  out
 }

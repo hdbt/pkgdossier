@@ -1,3 +1,18 @@
+# A function that runs a step's code as the runner does and gives its record.
+recorder <- function() {
+  e <- new.env()
+  sys.source(system.file("runner", "runner.R", package = "pkgdossier"), envir = e)
+  out <- tempfile("run-")
+  dir.create(file.path(out, "plots"), recursive = TRUE)
+  a <- list(out = normalizePath(out, winslash = "/"), label = "t", seed = 1L, reseed = "step", reps = 0L,
+            dpi = 50, skip_classes = default_skip_classes(), max_depth = 6L, assign_depth = 3L,
+            max_rows = 200L, max_length = 200L, max_cells = 400L)
+  function(code, expect = TRUE) {
+    e$capture_step(pkgdossier:::new_step("s", "chunk", code, values = TRUE, expect_error = expect),
+                   new.env(), file.path(out, "plots"), "s", a)
+  }
+}
+
 test_that("sources and dossier() only describe; they touch nothing", {
   work <- file.path(tempdir(), "ud-never-created")
   d <- dossier("pkg", base = cran_version("1.0"), candidate = git_ref("repo", "main"), work = work)
@@ -224,6 +239,7 @@ test_that("the runner flattens values, keys rows, walks S4 and reports caps", {
   expect_equal(e$struct_paths(obj, "o", character()), c("o@a", "o@b", "o@b$c"))
   expect_equal(e$struct_paths(list(d = df, l = list(k = 1)), "", character()),
                c("d", "d$id", "d$v", "l", "l$k"))
+  expect_equal(e$struct_paths(data.frame(), "o", character()), character())
   expect_equal(e$assigned_names("x <- 1\ny = 2\nz[1] <- 3\nprint(x)"), c("x", "y"))
 })
 
@@ -234,6 +250,10 @@ test_that("repeated element names give distinct paths and no false changes", {
   x <- list(a = 1, a = 2, v = c(x = 1, x = 5))
   f <- e$flatten_values(x, "", 6L, a)$values
   expect_equal(f$path, c("a", "a#2", "v[x]", "v[x]#2"))
+  # two columns of one name are read each for itself
+  columns <- e$flatten_values(data.frame(a = 1:2, a = 3:4, check.names = FALSE), "d", 6L, a)$values
+  expect_equal(columns$path, c("d$a[1]", "d$a[2]", "d$a[1]#2", "d$a[2]#2"))
+  expect_equal(columns$value, 1:4)
   v <- pkgdossier:::value_diff(f, f, 1e-4)
   expect_equal(v$n_changed, 0L)
   expect_equal(v$n_compared, 4L)
@@ -250,6 +270,7 @@ test_that("printed changes confined to digits within tol are recognised", {
   only <- pkgdossier:::digits_only
   expect_true(only(ld(c("Estimate  1.23456", "n = 20"), c("Estimate  1.23457", "n = 20")), 1e-4))
   expect_true(only(ld("x  0.99999  -2.5e-03", "x  1.00000  -2.5e-03"), 1e-4))  # widths move
+  expect_false(only(ld("|=====     |", "|========  |"), 1e-4))                    # a longer bar
   expect_false(only(ld("Estimate 0.5", "Estimate 0.6"), 1e-4))                    # a real move
   expect_false(only(ld("Iteration 12", "Iteration 13"), 1e-4))
   expect_false(only(ld("value: 1.23456", "Value: 1.23457"), 1e-4))               # text changed
@@ -437,17 +458,7 @@ test_that("error = TRUE chunks run on and show their errors as output", {
   st <- pkgdossier:::vignette_scenario(f)$steps
   expect_equal(vapply(st, `[[`, logical(1), "expect_error"), c(FALSE, TRUE, FALSE))
 
-  e <- new.env()
-  sys.source(system.file("runner", "runner.R", package = "pkgdossier"), envir = e)
-  out <- tempfile("run-")
-  dir.create(file.path(out, "plots"), recursive = TRUE)
-  a <- list(out = normalizePath(out, winslash = "/"), label = "t", seed = 1L, reseed = "step", reps = 0L,
-            dpi = 50, skip_classes = default_skip_classes(), max_depth = 6L, assign_depth = 3L,
-            max_rows = 200L, max_length = 200L, max_cells = 400L)
-  cap <- function(code, expect = TRUE) {
-    e$capture_step(pkgdossier:::new_step("s", "chunk", code, values = TRUE, expect_error = expect),
-                   new.env(), file.path(out, "plots"), "s", a)
-  }
+  cap <- recorder()
   # as knitr runs it: on after the error, which is part of the output
   r <- cap(c("cat('before\\n')", "log(-1:'a')", "x <- 5", "x"))
   expect_null(r$error)
@@ -484,6 +495,67 @@ test_that("error = TRUE chunks run on and show their errors as output", {
   expect_equal(new_crash$diffs$kind, "error_new")
   expect_equal(pkgdossier:::compare_step(timeout, NULL, plain, NULL, opts)$status, "error_fixed")
   expect_equal(pkgdossier:::compare_step(crash, NULL, timeout, NULL, opts)$status, "error_both")
+})
+
+test_that("a message of several strings, or of none, is recorded as one text", {
+  cap <- recorder()
+  signal <- function(does, class, message) {
+    sprintf("%s(structure(class = c('mine', '%s', 'condition'), list(message = %s, call = NULL)))", does, class, message)
+  }
+  expect_equal(cap(signal("warning", "warning", "c('a', 'b')"), expect = FALSE)$warnings, "a\nb")
+  expect_equal(cap(signal("warning", "warning", "character()"), expect = FALSE)$warnings, "")
+  expect_equal(cap(signal("stop", "error", "c('a', 'b')"), expect = FALSE)$error, "a\nb")
+  shown <- cap(signal("stop", "error", "c('a', 'b')"))
+  expect_equal(list(shown$transcript, shown$shown_errors), list(c("Error: a", "b"), "a\nb"))
+  expect_equal(cap(signal("message", "message", "c('a', 'b')"), expect = FALSE)$transcript, c("a", "b"))
+})
+
+test_that("text of any bytes is recorded as valid UTF-8, without the mark that stops R", {
+  cap <- recorder()
+  # valid UTF-8 that R marks as bytes, as a condition's message can be; not valid, with and without the mark
+  texts <- c("b <- 'caf\\u00e9'; Encoding(b) <- 'bytes'", "b <- 'caf\\xe9'; Encoding(b) <- 'bytes'",
+             "b <- rawToChar(as.raw(c(0x63, 0x61, 0x66, 0xe9)))")
+  uses <- c("warning(simpleWarning(b))", "stop(simpleError(b))", "c('a', b)", "factor(b)", "setNames(list(1, 2), c('a', b))",
+            "list(p = setNames(1:2, c('a', b)))", "setNames(list(1:300), b)", "setNames(data.frame(1:2, 3:4), c('a', b))",
+            "data.frame(k = c('a', b), v = 1:2)", "data.frame(k = c('a', 'a', 'c'), l = c('c', b, b), v = 1:3)",
+            "data.frame(v = 1:2, row.names = c('a', b))", "matrix(1:2, 2, dimnames = list(c('a', b), NULL))",
+            "matrix(1:2, 1, dimnames = list(NULL, c('a', b)))", "setNames(list(list(k = 1)), b)")
+  # (inside local(), so that the text is in the record only where it is used)
+  step <- function(text, use) sprintf("x <- local({ %s; %s })", text, use)
+  for (text in texts) {
+    for (use in uses) {
+      r <- cap(step(text, use), expect = FALSE)
+      shown <- rapply(r, as.character, classes = "character", how = "unlist")
+      expect_true(all(validUTF8(shown) & Encoding(shown) != "bytes"), label = step(text, use))
+      expect_match(shown, "caf(<e9>|[^<])", all = FALSE, info = step(text, use))
+      expect_false(any(startsWith(as.character(r$error_class), "pkgdossier")))  # nor does recording it fail
+    }
+    # what is below an element of such a name is read too
+    expect_match(r$struct, "caf(<e9>|[^<])[$]k$", all = FALSE, info = step(text, use))
+  }
+  # a table is keyed by such a column, which is then not compared itself; and a class (R stops at a marked one)
+  # (in a session of one byte for each letter, the byte is a letter, any of them)
+  expect_match(cap(step(texts[3], uses[9]))$values$path, "^x[$]v\\[(a|caf(<e9>|[^<]))\\]$")
+  class <- "^caf(<e9>|[^<])$"
+  expect_match(cap(step(texts[3], "structure(list(), class = b)"))$shapes$class, class)
+  expect_match(cap(sprintf("local({ %s; structure(1, class = b) })", texts[3]))$class, class)
+  own <- function(does, kind, ...) {
+    cap(step(texts[3], sprintf("%s(structure(class = c(b, '%s', 'condition'), list(message = 'm', call = NULL)))", does, kind)), ...)
+  }
+  expect_match(own("stop", "error", expect = FALSE)$error_class[1], class)
+  expect_match(own("stop", "error")$shown_error_classes[[1]][1], class)
+  expect_match(own("warning", "warning")$warning_classes[[1]][1], class)
+  # so such a difference is found, and shown
+  opts <- list(tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_timings = 5L, png = FALSE)
+  d <- pkgdossier:::compare_step(cap("warning('d\\u00e9j\\u00e0')"), NULL, cap(step(texts[1], uses[1])), NULL, opts)$diffs
+  expect_equal(d$cand[d$kind == "warning_new"], "caf\u00e9")
+  cmp <- example_comparison()
+  cmp$differences <- cmp$differences[seq_len(nrow(d)), ]
+  cmp$differences[names(d)] <- d
+  json <- write_dossier_json(cmp, tempfile(fileext = ".json"))
+  expect_match(paste(readLines(json, encoding = "UTF-8"), collapse = ""), "caf\u00e9", fixed = TRUE)
+  expect_match(write_dossier_md(cmp), "caf\u00e9", fixed = TRUE)
+  expect_output(print(cmp), "warning_new")
 })
 
 test_that("a source with nothing to offer gives no scenarios unless asked by name", {

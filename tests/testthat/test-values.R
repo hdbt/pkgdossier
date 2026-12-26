@@ -135,6 +135,34 @@ test_that("changed names are a difference, their order is not", {
                "x: a, b, c, d, e and 3 more -> A, B, C, D, E and 3 more (names)")
 })
 
+test_that("the defaults of a function are recorded, also of an argument without one", {
+  fit <- function(f) list(defaults = formals(f), n = 2)
+  one <- fit(function(x, tol = 1) NULL)
+  expect_equal(runner$struct_paths(one, "x", character()), c("x$defaults", "x$defaults$x", "x$defaults$tol", "x$n"))
+  expect_equal(found(one, fit(function(x, tol = 3) NULL)), "x$defaults$tol: 1 -> 3 (NA)")
+})
+
+test_that("names and elements are read as the class of an object gives them", {
+  # more names than elements, and no element by its place
+  registerS3method("names", "ud_groups", function(x) c("a", "b", "more"))
+  registerS3method("length", "ud_groups", function(x) 1L)
+  registerS3method("[[", "ud_groups", function(x, i) if (i %in% c("a", "b")) unclass(x)[[i]] else stop("no such group"))
+  groups <- structure(list(a = 1, b = list(n = 2)), class = "ud_groups")
+  expect_equal(runner$struct_paths(groups, "x", character()), c("x$a", "x$b", "x$b$n", "x$more"))
+  # columns without a name, or with that of an argument of paste()
+  df <- data.frame(c("a", "a", "b"), c("c", "d", "d"), v = 1:3)
+  names(df) <- c("", "collapse", "v")
+  expect_equal(runner$row_keys(df), c("a|c", "a|d", "b|d"))
+  other <- df
+  other$v[3L] <- 5L
+  expect_equal(found(df, other), "x$v[b|d]: 3 -> 5 (NA)")
+  # a column named NA, as a cross table that counts missing values has, also of a table that is only shown
+  cross <- function(n) as.data.frame.matrix(matrix(c(1, 2, 3, n), 2L, dimnames = list(NULL, c("a", NA))))
+  expect_equal(found(cross(4), cross(4), name = ""), character())
+  expect_equal(found(cross(4), cross(5), name = ""), "NA[2]: 4 -> 5 (NA)")
+  expect_equal(runner$struct_paths(cross(4), "", character()), c("a", "NA"))
+})
+
 test_that("an added or removed element is labelled once, S7 properties too", {
   labels <- function(base, cand) with(compare_values(base, cand)$diffs, paste(kind, path))
   expect_equal(labels(list(a = 1, b = 2), list(a = 1)), "field_removed x$b")

@@ -308,7 +308,8 @@ test_that("a failed repeat's message is readable, with paths masked", {
     timed("path", c("p <- file.path(tempdir(), 'a-rather-long-subfolder-name', 'data.csv')",
                     "if (file.exists('flag_p')) stop(strrep('x', 56), ' ', p) else invisible(file.create('flag_p'))"))
   ))
-  expect_match(s$bytes$not_repeated, "repeat 1 failed (f<ff>o)", fixed = TRUE)
+  # (in a session of one byte for each letter, the byte is a letter, any of them, or the message ends there)
+  expect_match(s$bytes$not_repeated, "repeat 1 failed \\(f((<ff>|[^<])o)?\\)")
   # masked before it is cut to one line
   expect_match(s$path$not_repeated, "<tempdir>/a-rather-long-subfolder-name", fixed = TRUE)
 })
@@ -384,6 +385,16 @@ test_that("objects whose classes are skipped, and the scenario's functions, are 
   expect_equal(s1$tables$path, "dt")
   env$dt$id[2] <- 9L  # a copy put in its place
   expect_length(e$changed_in_place(s1, e$shared_state(env, character())), 0L)
+  # a name in a path can be any bytes, and have R's mark "bytes"
+  marked <- "c\u00e9"
+  Encoding(marked) <- "bytes"
+  for (name in list(marked, rawToChar(as.raw(c(0x63, 0xe9))))) {
+    env <- new.env(parent = globalenv())
+    env$odd <- stats::setNames(list(new.env()), name)
+    path <- e$shared_state(env, character())$envs[[1L]]$path
+    expect_true(validUTF8(path) && Encoding(path) != "bytes")
+    expect_match(path, "^odd[$]c(<e9>|[^<])$")
+  }
 })
 
 test_that("an environment's values are compared by name, in whatever order they are listed", {
