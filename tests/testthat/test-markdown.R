@@ -153,6 +153,46 @@ template_script <- function(step) {
   sub("^ {10}", "", txt[cumsum(nzchar(txt) & !startsWith(txt, strrep(" ", 10))) == 0L])
 }
 
+test_that("the template's R steps run as they are, and pass once a rule accepts what is severe", {
+  skip_if_installs()
+  skip_if(interactive(), "it would ask before it downloads, and open the report")
+  dir <- tempfile("template-")
+  pkg <- file.path(dir, "candidate")
+  contrib <- file.path(dir, "cran", "src", "contrib")
+  for (p in c(contrib, file.path(pkg, c("R", "man")))) dir.create(p, recursive = TRUE)
+  # a package with one example, which works in the release and stops in the pull request
+  write_version <- function(version, body) {
+    writeLines(c("Package: udflow", paste("Version:", version), "Title: Workflow Fixture",
+                 "Description: For a test.", "License: GPL-3"), file.path(pkg, "DESCRIPTION"))
+    writeLines(paste("f <- function()", body), file.path(pkg, "R", "f.R"))
+  }
+  writeLines("export(f)", file.path(pkg, "NAMESPACE"))
+  writeLines("^dev$", file.path(pkg, ".Rbuildignore"))
+  writeLines(c("\\name{f}", "\\alias{f}", "\\title{F}", "\\description{F.}", "\\usage{f()}", "\\examples{f()}"),
+             file.path(pkg, "man", "f.Rd"))
+  write_version("1.0.0", "1")
+  file.copy(pkgdossier:::build_tarball(pkg, file.path(dir, "build"), "udflow", "en"), contrib)
+  tools::write_PACKAGES(contrib, type = "source")
+  write_version("1.1.0", "stop('no longer')")
+  cran <- normalizePath(file.path(dir, "cran"), winslash = "/")
+  withr::local_options(repos = c(CRAN = paste0(if (startsWith(cran, "/")) "file://" else "file:///", cran)))
+  withr::local_envvar(REPORT_URL = "https://example.org/run/7")
+  run <- function(step) withr::with_dir(dir, eval(parse(text = template_script(step)), new.env()))
+
+  printed <- capture.output(suppressMessages(run("Run the dossier")))
+  expect_match(printed, "^<pkgdossier comparison> udflow 1.0.0 -> 1.1.0", all = FALSE)
+  expect_true(file.exists(file.path(dir, "dossier-page", "dossier.html")))
+  expect_true("[Full report](https://example.org/run/7)" %in% readLines(file.path(dir, "dossier.md")))
+  expect_error(run("Fail on unexplained severe differences"), "error_new ex_f/ex-01 error", fixed = TRUE)
+
+  # the rules are read from the folder of the checkout that the template names
+  cmp <- readRDS(file.path(dir, "dossier-work", "comparison.rds"))
+  accept_differences(differences(cmp), file.path(pkg, "dev", "dossier", "accepted.csv"), "meant to")
+  printed <- capture.output(suppressMessages(run("Run the dossier")))
+  expect_match(printed, "1 difference(s) accepted by 1 rule(s)", fixed = TRUE, all = FALSE)
+  expect_true(run("Fail on unexplained severe differences"))
+})
+
 test_that("the template's comment never keeps the results of an earlier push", {
   skip_on_cran()
   bash <- Sys.which("bash")

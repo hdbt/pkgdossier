@@ -65,7 +65,7 @@ jobs:
           REPORT_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           library(pkgdossier)
-          pkg <- read.dcf("candidate/DESCRIPTION", fields = "Package")[1, 1]
+          pkg <- read.dcf("candidate/DESCRIPTION", fields = "Package")[[1, 1]]
           # the pull request's checkout against the CRAN release, with the release's
           # vignettes and help-page examples (the defaults)
           d <- dossier(pkg, candidate = local_path("candidate"), work = "dossier-work")

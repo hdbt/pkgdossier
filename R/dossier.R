@@ -106,6 +106,7 @@ dossier <- function(pkg, base = cran_release(), candidate = local_path("."),
                   encodeString(pkg, quote = '"'), ")), or run_dossier() from inside it")
          }, ".", call. = FALSE)
   }
+  pkg <- as.character(pkg)  # without names: read.dcf(f, fields = "Package")[1, 1] has one
   check_source(base, "base")
   check_source(candidate, "candidate")
   if (!is.character(work) || length(work) != 1L || is.na(work) || !nzchar(work)) {

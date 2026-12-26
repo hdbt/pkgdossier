@@ -1,5 +1,11 @@
 # pkgdossier (development version)
 
+* The GitHub Actions workflow template no longer stops when it runs the dossier. It did so
+  for every package, with an error like "holds the package foo, not foo": `read.dcf()`
+  gives the package's name a name of its own, which `run_dossier()` took for a difference.
+  `dossier()` now drops it, so copies of the older template work too, once they install
+  this version.
+
 * `check_differences(no_news = TRUE)`, the check of the GitHub Actions workflow
   template, no longer passes when the candidate has no NEWS file that could be read.
   Whether a bullet names a difference is then unknown (`no_news` is `NA`), and

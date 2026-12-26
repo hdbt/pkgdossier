@@ -102,6 +102,8 @@ test_that("a setting in the wrong place, or a string, gets the call to write ins
   # a path is not a package name
   expect_error(dossier("."), 'candidate = local_path(".")', fixed = TRUE)
   expect_error(dossier("../mypkg"), 'candidate = local_path("../mypkg")', fixed = TRUE)
+  # a name may have a name itself, as read.dcf(f, fields = "Package")[1, 1] gives it
+  expect_identical(dossier(c(Package = "udfixture"))$pkg, "udfixture")
 })
 
 test_that("folder sources are checked before anything is downloaded", {
