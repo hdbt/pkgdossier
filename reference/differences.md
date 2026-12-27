@@ -63,7 +63,8 @@ differences(
   the same path below the object (`*$summary$se` for both
   `m1$summary$se` and `m2$summary$se`) are one change, with columns `n`
   (occurrences), `steps` (number of steps) and `where` (the first few
-  `scenario/step`). A new field in a model object, found in every step
+  `scenario/step`); `scenario`, `step` and `lines` are those of the
+  first occurrence. A new field in a model object, found in every step
   that holds such an object, is then one row.
 
 ## Value
@@ -71,12 +72,33 @@ differences(
 A data frame with one row per difference, most severe first: `scenario`,
 `step`, `label`, `kind`, `severity`, `path` (where in the step: an
 element path, `"printed"`, `"console"`, `"warning"`, `"error"`, `"plot"`
-or `"time"`), `base` and `cand` (the two sides, as text), `rel_change`
-(for numbers and timings), `detail`, `news` (the candidate NEWS bullets
-for the step, one per line, or `NA`) `no_news` (`TRUE` when there are
-none; `NA` when the candidate has no NEWS file that could be read), and
-`accepted` and `accepted_reason` (see
+or `"time"`), `base` and `cand` (the two sides, as text; of changed
+output, the first changed line), `rel_change` (for numbers and timings),
+`detail`, `lines` (the whole change where `cand` does not say what it
+is), `news` (the candidate NEWS bullets for the step, one per line, or
+`NA`), `no_news` (`TRUE` when there are none; `NA` when the candidate
+has no NEWS file that could be read), and `accepted` and
+`accepted_reason` (see
 [`accept_differences()`](https://hdbt.github.io/pkgdossier/reference/accept_differences.md)).
+
+`lines` has `-` before what only the baseline has and `+` before what
+only the candidate has. Of changed output, these are all lines that
+changed, but for those that differ only in the width of blanks or in
+numbers within the `tol` of
+[`compare_runs()`](https://hdbt.github.io/pkgdossier/reference/compare_runs.md),
+with `<number>` for a number that differs from run to run, and mostly
+for a time with its unit that does so in another line like it (see
+[`accept_differences()`](https://hdbt.github.io/pkgdossier/reference/accept_differences.md)).
+Of an object whose class, size or names changed, they are these and the
+names that are gone or new, or, of a text vector or a column of a table
+without names, the texts (of a list or a matrix without names, or an
+array with more than two dimensions, only its size). Such a text can
+have many lines: [`print()`](https://rdrr.io/r/base/print.html) cuts it
+short, and a Markdown table, as
+[`knitr::kable()`](https://rdrr.io/pkg/knitr/man/kable.html) makes one,
+is better made without it and `news`.
+[`as.data.frame()`](https://rdrr.io/r/base/as.data.frame.html) makes a
+plain data frame of the table, to use where pkgdossier is not installed.
 
 ## Examples
 
@@ -86,9 +108,9 @@ differences(cmp, kind = c("error_new", "field_removed"))
 #>   scenario   step  label          kind severity  path base
 #> 1      api result result field_removed        1 res$b <NA>
 #> 2      api  check  check     error_new        1 error <NA>
-#>                    cand rel_change                      detail
-#> 1                  <NA>         NA                        <NA>
-#> 2 `x` must be character         NA simpleError/error/condition
+#>                    cand rel_change                      detail lines
+#> 1                  <NA>         NA                        <NA>    NA
+#> 2 `x` must be character         NA simpleError/error/condition    NA
 #>                                                                 news no_news
 #> 1                                                               <NA>    TRUE
 #> 2 `check_input()` now requires character input and errors otherwise.   FALSE
@@ -152,6 +174,20 @@ differences(cmp, max_severity = 2)
 #> 11                                                                                                                                                         bad input
 #> 12                                                                                                                                                              text
 #> 13                                                                                                                                                              <NA>
+#>                                       lines
+#> 1                                      <NA>
+#> 2                                      <NA>
+#> 3                                      <NA>
+#> 4                                      <NA>
+#> 5                                      <NA>
+#> 6                                      <NA>
+#> 7                                      <NA>
+#> 8                                      <NA>
+#> 9                                      <NA>
+#> 10 - simpleWarning/warning/condition: conv…
+#> 11 - simpleError/error/condition: bad inpu…
+#> 12                                     <NA>
+#> 13                                     <NA>
 #>                                                                  news no_news
 #> 1                                                                <NA>    TRUE
 #> 2                                                                <NA>    TRUE
@@ -180,4 +216,8 @@ differences(cmp, max_severity = 2)
 #> 11    FALSE            <NA>
 #> 12    FALSE            <NA>
 #> 13    FALSE            <NA>
+# every changed line of a step's output
+cat(differences(cmp, kind = "output_changed")$lines[1])
+#> - Report
+#> + Report (1.1)
 ```

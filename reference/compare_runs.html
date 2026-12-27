@@ -197,6 +197,13 @@ prints beyond the run they are compared with. The other lines are compared as us
 each beside a line of the other version that is compared too, not beside one left
 out, so a version that prints fewer lines of a form whose numbers move (a timing line
 per chain, and fewer chains) has <code>output_changed</code>.</p>
+<p>Which lines of a changed output are named (<code>base</code>, <code>cand</code> and <code>lines</code> of
+<code><a href="differences.html">differences()</a></code>) goes by what they say: two lines are the same when they differ only in
+the width of blanks, in numbers within <code>tol</code>, or in a number that differs from run to
+run, as a time does. Where the two runs of a version print other lines, or print them in
+another order, a line is named only as often as both of them print it beyond either run
+of the other version. Where that leaves none, as when only the order has changed, the
+changed lines not left out above are named.</p>
 <p><strong>NEWS candidates.</strong> The candidate's NEWS (<code>NEWS.md</code> or a plain-text <code>NEWS</code>, at
 the top level or in <code>inst/</code>, or else <code>inst/NEWS.Rd</code> through the news database R
 builds when installing it) is read from the sections written after the baseline's
@@ -330,28 +337,28 @@ timed by its captured runs under both versions, and is not labelled either.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 4               output_changed 1    1  0.000  0.000</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 5                 plot_changed 1    0  0.000  0.000</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 6                              0    0  0.000  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 7                              0    1  0.010  0.005</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 8                  value_moved 1    1  0.005  0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 7                              0    1  0.020  0.010</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 8                  value_moved 1    1  0.000  0.000</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 9  output_changed, value_moved 2    1  0.000  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 10                             0    1  0.010  0.005</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 11               field_removed 1    0  0.025  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 12                 field_added 1    0  0.020  0.020</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 13                   error_new 1    1  0.010  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 14                 error_fixed 1    0  0.005  0.005</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 15                 warning_new 1    0  0.010  0.020</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 16                warning_gone 1    0  0.005  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 17     condition_class_changed 1    0  0.010  0.005</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 18                      slower 1    0  0.000  0.270</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 10                             0    1  0.005  0.005</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 11               field_removed 1    0  0.000  0.010</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 12                 field_added 1    0  0.010  0.005</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 13                   error_new 1    1  0.000  0.010</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 14                 error_fixed 1    0  0.010  0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 15                 warning_new 1    0  0.000  0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 16                warning_gone 1    0  0.000  0.010</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 17     condition_class_changed 1    0  0.000  0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 18                      slower 1    0  0.000  0.265</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 19                      faster 1    0  0.265  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 20                    unstable 1    0  0.010  0.005</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 21                             0    0  0.010  0.015</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 22              output_changed 1    0  0.010  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 23                             0    0  0.000  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 24     condition_class_changed 1    0  0.030  0.015</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 25                 value_moved 1    0  0.010  0.005</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 26                             0    0  0.000  0.020</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 27                             0    1  0.010  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 28                             0    0  0.015  0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 20                    unstable 1    0  0.005  0.010</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 21                             0    0  0.015  0.010</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 22              output_changed 1    0  0.000  0.005</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 23                             0    0  0.010  0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 24     condition_class_changed 1    0  0.000  0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 25                 value_moved 1    0  0.010  0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 26                             0    0  0.015  0.005</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 27                             0    1  0.000  0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 28                             0    0  0.000  0.015</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 29                             0    0     NA     NA</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 30                             0    0     NA     NA</span>
 <span class="r-in"><span><span class="fu"><a href="differences.html">differences</a></span><span class="op">(</span><span class="va">cmp</span>, kind <span class="op">=</span> <span class="st">"value_moved"</span><span class="op">)</span></span></span>
@@ -360,16 +367,21 @@ timed by its captured runs under both versions, and is not labelled either.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 2 ex_estimate    ex-01 est &lt;- estimate() value_moved        2 est$main   0.5</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 3 ex_estimate    ex-02          est$main value_moved        2  (value)   0.5</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 4         api    label             label value_moved        2      lab alpha</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   cand rel_change detail                                                   news</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1  0.6        0.2   &lt;NA&gt; `estimate()` returns a main estimate of 0.6 (was 0.5).</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2  0.6        0.2   &lt;NA&gt; `estimate()` returns a main estimate of 0.6 (was 0.5).</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3  0.6        0.2   &lt;NA&gt; `estimate()` returns a main estimate of 0.6 (was 0.5).</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4 beta         NA   text                                                   &lt;NA&gt;</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   no_news accepted accepted_reason</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1   FALSE    FALSE            &lt;NA&gt;</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2   FALSE    FALSE            &lt;NA&gt;</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3   FALSE    FALSE            &lt;NA&gt;</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4    TRUE    FALSE            &lt;NA&gt;</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   cand rel_change detail lines</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1  0.6        0.2   &lt;NA&gt;    NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2  0.6        0.2   &lt;NA&gt;    NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3  0.6        0.2   &lt;NA&gt;    NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4 beta         NA   text    NA</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>                                                     news no_news accepted</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1 `estimate()` returns a main estimate of 0.6 (was 0.5).   FALSE    FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2 `estimate()` returns a main estimate of 0.6 (was 0.5).   FALSE    FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3 `estimate()` returns a main estimate of 0.6 (was 0.5).   FALSE    FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4                                                   &lt;NA&gt;    TRUE    FALSE</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   accepted_reason</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1            &lt;NA&gt;</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2            &lt;NA&gt;</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3            &lt;NA&gt;</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4            &lt;NA&gt;</span>
 </code></pre></div>
     </div>
   </main><aside class="col-md-3"><nav id="toc" aria-label="Table of contents"><h2>On this page</h2>

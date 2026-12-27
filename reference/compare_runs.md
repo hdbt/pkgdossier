@@ -212,6 +212,16 @@ beside one left out, so a version that prints fewer lines of a form
 whose numbers move (a timing line per chain, and fewer chains) has
 `output_changed`.
 
+Which lines of a changed output are named (`base`, `cand` and `lines` of
+[`differences()`](https://hdbt.github.io/pkgdossier/reference/differences.md))
+goes by what they say: two lines are the same when they differ only in
+the width of blanks, in numbers within `tol`, or in a number that
+differs from run to run, as a time does. Where the two runs of a version
+print other lines, or print them in another order, a line is named only
+as often as both of them print it beyond either run of the other
+version. Where that leaves none, as when only the order has changed, the
+changed lines not left out above are named.
+
 **NEWS candidates.** The candidate's NEWS (`NEWS.md` or a plain-text
 `NEWS`, at the top level or in `inst/`, or else `inst/NEWS.Rd` through
 the news database R builds when installing it) is read from the sections
@@ -353,28 +363,28 @@ summary(cmp)
 #> 4               output_changed 1    1  0.000  0.000
 #> 5                 plot_changed 1    0  0.000  0.000
 #> 6                              0    0  0.000  0.000
-#> 7                              0    1  0.010  0.005
-#> 8                  value_moved 1    1  0.005  0.000
+#> 7                              0    1  0.020  0.010
+#> 8                  value_moved 1    1  0.000  0.000
 #> 9  output_changed, value_moved 2    1  0.000  0.010
-#> 10                             0    1  0.010  0.005
-#> 11               field_removed 1    0  0.025  0.010
-#> 12                 field_added 1    0  0.020  0.020
-#> 13                   error_new 1    1  0.010  0.010
-#> 14                 error_fixed 1    0  0.005  0.005
-#> 15                 warning_new 1    0  0.010  0.020
-#> 16                warning_gone 1    0  0.005  0.000
-#> 17     condition_class_changed 1    0  0.010  0.005
-#> 18                      slower 1    0  0.000  0.270
+#> 10                             0    1  0.005  0.005
+#> 11               field_removed 1    0  0.000  0.010
+#> 12                 field_added 1    0  0.010  0.005
+#> 13                   error_new 1    1  0.000  0.010
+#> 14                 error_fixed 1    0  0.010  0.000
+#> 15                 warning_new 1    0  0.000  0.000
+#> 16                warning_gone 1    0  0.000  0.010
+#> 17     condition_class_changed 1    0  0.000  0.000
+#> 18                      slower 1    0  0.000  0.265
 #> 19                      faster 1    0  0.265  0.000
-#> 20                    unstable 1    0  0.010  0.005
-#> 21                             0    0  0.010  0.015
-#> 22              output_changed 1    0  0.010  0.010
-#> 23                             0    0  0.000  0.010
-#> 24     condition_class_changed 1    0  0.030  0.015
-#> 25                 value_moved 1    0  0.010  0.005
-#> 26                             0    0  0.000  0.020
-#> 27                             0    1  0.010  0.010
-#> 28                             0    0  0.015  0.000
+#> 20                    unstable 1    0  0.005  0.010
+#> 21                             0    0  0.015  0.010
+#> 22              output_changed 1    0  0.000  0.005
+#> 23                             0    0  0.010  0.000
+#> 24     condition_class_changed 1    0  0.000  0.000
+#> 25                 value_moved 1    0  0.010  0.000
+#> 26                             0    0  0.015  0.005
+#> 27                             0    1  0.000  0.000
+#> 28                             0    0  0.000  0.015
 #> 29                             0    0     NA     NA
 #> 30                             0    0     NA     NA
 differences(cmp, kind = "value_moved")
@@ -383,14 +393,19 @@ differences(cmp, kind = "value_moved")
 #> 2 ex_estimate    ex-01 est <- estimate() value_moved        2 est$main   0.5
 #> 3 ex_estimate    ex-02          est$main value_moved        2  (value)   0.5
 #> 4         api    label             label value_moved        2      lab alpha
-#>   cand rel_change detail                                                   news
-#> 1  0.6        0.2   <NA> `estimate()` returns a main estimate of 0.6 (was 0.5).
-#> 2  0.6        0.2   <NA> `estimate()` returns a main estimate of 0.6 (was 0.5).
-#> 3  0.6        0.2   <NA> `estimate()` returns a main estimate of 0.6 (was 0.5).
-#> 4 beta         NA   text                                                   <NA>
-#>   no_news accepted accepted_reason
-#> 1   FALSE    FALSE            <NA>
-#> 2   FALSE    FALSE            <NA>
-#> 3   FALSE    FALSE            <NA>
-#> 4    TRUE    FALSE            <NA>
+#>   cand rel_change detail lines
+#> 1  0.6        0.2   <NA>    NA
+#> 2  0.6        0.2   <NA>    NA
+#> 3  0.6        0.2   <NA>    NA
+#> 4 beta         NA   text    NA
+#>                                                     news no_news accepted
+#> 1 `estimate()` returns a main estimate of 0.6 (was 0.5).   FALSE    FALSE
+#> 2 `estimate()` returns a main estimate of 0.6 (was 0.5).   FALSE    FALSE
+#> 3 `estimate()` returns a main estimate of 0.6 (was 0.5).   FALSE    FALSE
+#> 4                                                   <NA>    TRUE    FALSE
+#>   accepted_reason
+#> 1            <NA>
+#> 2            <NA>
+#> 3            <NA>
+#> 4            <NA>
 ```

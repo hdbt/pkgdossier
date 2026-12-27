@@ -368,11 +368,12 @@ unstable step, with the reason:</p>
 <span><span class="fu"><a href="../reference/accept_differences.html">accept_differences</a></span><span class="op">(</span><span class="va">announced</span>, <span class="va">rules</span>, reason <span class="op">=</span> <span class="st">"announced in NEWS"</span><span class="op">)</span></span>
 <span><span class="fu"><a href="../reference/accept_differences.html">accept_differences</a></span><span class="op">(</span><span class="fu"><a href="../reference/differences.html">differences</a></span><span class="op">(</span><span class="va">cmp</span>, kind <span class="op">=</span> <span class="st">"unstable"</span><span class="op">)</span>, <span class="va">rules</span>,</span>
 <span>                   reason <span class="op">=</span> <span class="st">"noisy() re-seeds from the clock"</span><span class="op">)</span></span></code></pre></div>
-<p>A rule matches a difference by its kind, scenario, step, path and the
-candidate’s value. A number accepted at 0.6 shows up again if it moves
-to 0.7; <code>*</code> in a field matches anything. The file is plain
-text, so the decisions and their reasons can be reviewed in a pull
-request like any other change.</p>
+<p>A rule matches a difference by its kind, scenario, step, path and
+what the candidate shows. A number accepted at 0.6 shows up again if it
+moves to 0.7, and printed output if any of its changed lines is another
+than the one you have read; <code>*</code> in a field matches anything.
+The file is plain text, so the decisions and their reasons can be
+reviewed in a pull request like any other change.</p>
 <p>Pass the file to the next run. In your folder,
 <code>run_dossier(accept = "dev/dossier/accepted.csv")</code>; nothing
 is rebuilt or rerun to apply the rules, only compared again:</p>
@@ -405,7 +406,7 @@ is rebuilt or rerun to apply the rules, only compared again:</p>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; 2 difference(s) in udfixture's own DESCRIPTION fields (Version, Packaged, ...), as an example printing sessionInfo() shows them, are not listed.</span></span>
 <span><span class="co">#&gt; </span></span>
-<span><span class="co">#&gt; 7 difference(s) accepted by 7 rule(s) in /tmp/Rtmp55vAGx/accepted.csv; not counted above.</span></span>
+<span><span class="co">#&gt; 7 difference(s) accepted by 7 rule(s) in /tmp/Rtmpw1jk7i/accepted.csv; not counted above.</span></span>
 <span><span class="co">#&gt; </span></span>
 <span><span class="co">#&gt; Coverage: the scenarios use 17 of 18 exported functions. Not used: new_helper.</span></span>
 <span><span class="co">#&gt; </span></span>

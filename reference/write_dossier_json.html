@@ -81,8 +81,8 @@ each version (R version, dependency versions, machine, seed, repeats), machine
 load, the determinism check, the comparison's tolerances, and <code>news</code> (the NEWS
 file read, a note, and the bullets after the baseline's version);</p></li>
 <li><p><code>differences</code>: one record per labelled difference, with the columns of
-<code><a href="differences.html">differences()</a></code>; <code>differences_grouped</code>: one record per distinct change, as
-<code>differences(group = TRUE)</code>;</p></li>
+<code><a href="differences.html">differences()</a></code>, and <code>differences_grouped</code>: one record per distinct change, as
+<code>differences(group = TRUE)</code>, both without <code>lines</code>;</p></li>
 <li><p><code>scenarios</code>: per scenario its <code>id</code>, <code>title</code>, <code>source</code>, <code>notes</code>, <code>not_run</code> chunks
 and <code>steps</code>. Each step holds <code>status</code>, <code>kinds</code>, the code, both versions' errors
 (<code>error</code>, <code>error_class</code>), <code>warnings</code>, console <code>transcript</code>, line diffs

@@ -265,11 +265,12 @@ accept_differences(differences(cmp, kind = "unstable"), rules,
                    reason = "noisy() re-seeds from the clock")
 ```
 
-A rule matches a difference by its kind, scenario, step, path and the
-candidate’s value. A number accepted at 0.6 shows up again if it moves
-to 0.7; `*` in a field matches anything. The file is plain text, so the
-decisions and their reasons can be reviewed in a pull request like any
-other change.
+A rule matches a difference by its kind, scenario, step, path and what
+the candidate shows. A number accepted at 0.6 shows up again if it moves
+to 0.7, and printed output if any of its changed lines is another than
+the one you have read; `*` in a field matches anything. The file is
+plain text, so the decisions and their reasons can be reviewed in a pull
+request like any other change.
 
 Pass the file to the next run. In your folder,
 `run_dossier(accept = "dev/dossier/accepted.csv")`; nothing is rebuilt
@@ -305,7 +306,7 @@ cmp
 #> 
 #> 2 difference(s) in udfixture's own DESCRIPTION fields (Version, Packaged, ...), as an example printing sessionInfo() shows them, are not listed.
 #> 
-#> 7 difference(s) accepted by 7 rule(s) in /tmp/Rtmp55vAGx/accepted.csv; not counted above.
+#> 7 difference(s) accepted by 7 rule(s) in /tmp/Rtmpw1jk7i/accepted.csv; not counted above.
 #> 
 #> Coverage: the scenarios use 17 of 18 exported functions. Not used: new_helper.
 #> 

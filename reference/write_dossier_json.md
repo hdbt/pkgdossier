@@ -39,9 +39,9 @@ write_dossier_json(x, path)
   NEWS file read, a note, and the bullets after the baseline's version);
 
 - `differences`: one record per labelled difference, with the columns of
-  [`differences()`](https://hdbt.github.io/pkgdossier/reference/differences.md);
-  `differences_grouped`: one record per distinct change, as
-  `differences(group = TRUE)`;
+  [`differences()`](https://hdbt.github.io/pkgdossier/reference/differences.md),
+  and `differences_grouped`: one record per distinct change, as
+  `differences(group = TRUE)`, both without `lines`;
 
 - `scenarios`: per scenario its `id`, `title`, `source`, `notes`,
   `not_run` chunks and `steps`. Each step holds `status`, `kinds`, the
