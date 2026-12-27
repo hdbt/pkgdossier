@@ -988,18 +988,24 @@ digits_within <- function(op, a, b, tol) {
 # A number with a decimal comma is two for number_re(), whose values do not say all of it: those
 # of `0,05` are those of `0,5`, those of `-0,35` are those of `0,35`, and those of `2,0e-08` are
 # those of `2,0e-03`. For each of the numbers `x` of `lines`, which gregexpr() found `at`: the
-# whole number, as "0.05", where it follows digits and a comma, NA for any other.
+# whole number, as "0.05", if it can be the decimals of one, NA if not.
 whole_numbers <- function(lines, x, at = gregexpr(number_re(), lines, perl = TRUE, useBytes = TRUE)) {
   whole <- rep(NA_character_, length(x))
-  comma <- which(grepl("[0-9],[0-9]", lines, useBytes = TRUE))
+  comma <- which(grepl(",[0-9]", lines, useBytes = TRUE))
   if (!length(comma)) return(whole)
-  after <- gregexpr("(?<=[0-9],)[0-9]", lines[comma], perl = TRUE, useBytes = TRUE)
+  after <- gregexpr("(?<=,)[0-9]", lines[comma], perl = TRUE, useBytes = TRUE)
   at <- lapply(at, function(m) m[which(m > 0L)])
-  k <- which(paste(rep(seq_along(at), lengths(at)), unlist(at)) %in%
-               paste(rep(comma, lengths(after)), unlist(after)))
-  # (`1.234` before the comma is 1234, and a point behind the decimals ends a sentence)
-  k <- k[grepl("^[-+]?([0-9]+|[1-9][0-9]{0,2}[.][0-9]{3})$", x[k - 1L]) & grepl("^[0-9]+([.]?|[eE].*)$", x[k])]
-  whole[k] <- paste0(sub(".", "", x[k - 1L], fixed = TRUE), ".", sub("[.]$", "", x[k]))
+  row <- rep(seq_along(at), lengths(at))
+  at <- unlist(at)
+  k <- which(paste(row, at) %in% paste(rep(comma, lengths(after)), unlist(after)))
+  # the number that ends at the comma, a zero if there is none, as in `p = ,05`
+  ends <- c(0L, at + nchar(x, "bytes"))[k]
+  before <- ifelse(c(0L, row)[k] == row[k] & ends == at[k] - 1L, c("", x)[k], "0")
+  # (`1.234` before the comma is 1234, `.0` is the end of a row of dots, a point behind the
+  # decimals ends a sentence, and a number with an exponent has one digit before the comma)
+  is <- grepl("^[-+]?([.]?[0-9]+|[1-9][0-9]{0,2}[.][0-9]{3}),[0-9]+[.]?$|^[-+]?[.]?[0-9],[0-9]+[eE]",
+              paste0(before, ",", x[k]))
+  whole[k[is]] <- paste0(sub(".", "", before[is], fixed = TRUE), ".", sub("[.]$", "", x[k[is]]))
   whole
 }
 
@@ -1255,6 +1261,13 @@ told_rows <- function(runs, tol) {
   p <- pair_moved(a$loose[gone], a$random[gone], b$loose[new], b$random[new])
   gone <- gone[!p$x]
   new <- new[!p$y]
+  # where both versions have a line left that is the same in both runs, and the two differ only in
+  # times, as `half-life 2 h` that is `half-life 3 h` now, it can be a result: they are told as they are
+  steady <- function(v, k) v$bare[k][!v$random[k]]
+  both <- intersect(steady(a, gone), steady(b, new))
+  as_printed <- function(v) ifelse(!v$random & v$bare %in% both, v$line, v$held)
+  a$held <- as_printed(a)
+  b$held <- as_printed(b)
   # between two lines that both versions print, with no number that moves, the baseline's are
   # told in order with the candidate's
   block <- cumsum(op == "=" & !(a$random[i] | b$random[j])) * (length(op) + 1)
@@ -1343,8 +1356,8 @@ match_lines <- function(a, b, max_cells = 4e6) {
 #   without which the lines are in the same order;
 # - or else one other number: of several, one without which the lines are in the same order, and of
 #   these the one with the fewest values, but none where another one has as few;
-# - or else two numbers, if no other two are enough, or all timed ones and another number, if no
-#   other is enough with them.
+# - or else, where timed numbers are left, all of those and another number, if no other is enough
+#   with them, and where none is left, two numbers, if no other two are enough.
 # `value` has a row for each line, of the run `run`, and a column for each number.
 moving_numbers <- function(value, run, known, timed) {
   left <- which(!known)
@@ -1410,9 +1423,12 @@ random_number <- "<number>"
 #   moves, none of which says the same: `[1] 71` that is `[1] 75` now has changed, beside a new
 #   `[1] 0.46` as well as beside one that both print. Its key stays as it is, as does that of each
 #   line that says the same;
+# - `bare`: the same for lines that differ only in numbers that move or have a unit of time;
 # - `beyond`: how many lines of its key both runs of its version print beyond either of the other,
 #   and `surplus`: how many lines of its `form`;
-# - `held`: the line as a rule holds it, with <number> for a number that moves.
+# - `held`: the line as a rule holds it, with <number> for a number that moves, and for one with a
+#   unit of time that is the same in both runs, as other lines show that this is by chance (not for
+#   one that is far larger than theirs, nor for a result: see `loose`, and `both` in told_rows()).
 line_keys <- function(runs, tol) {
   lines <- as_utf8(unlist(runs))
   run <- rep(seq_along(runs), lengths(runs))
@@ -1427,10 +1443,17 @@ line_keys <- function(runs, tol) {
   x <- as.character(unlist(parts$numbers))
   timed <- unlist(parts$timed)
   value <- number_codes(place, x, tol)
-  # (decimals after a comma as "0.05": what is before it is a number of its own, but for its sign)
+  # (decimals after a comma as "0.05", and zeros alone as "1.00": what is before the comma is a
+  # number of its own, but for its sign and that it is not zero. Where the comma parts two numbers
+  # in a line of the form, as in `7,0.5`, it can do so in all: there, only decimals that say more
+  # are taken as such, and with an exponent only as in `1,05e-05`, as `7,0e+00` can be a zero)
   whole <- whole_numbers(u, x, parts$at)
-  k <- which(place %in% place[says_more(whole)])
-  whole <- ifelse(is.na(whole), x, sub("^(-(?=0+[.]))?.*?([.]0*[1-9])", "\\10\\2", whole, perl = TRUE))[k]
+  size <- abs(suppressWarnings(as.numeric(ifelse(is.na(whole), x, whole))))
+  more <- says_more(whole)
+  k <- which(ifelse(place %in% place[is.na(whole)], more & grepl("[.]0+[1-9]|[.][0-9]+$", whole),
+                    place %in% place[more]))
+  whole <- sub("^(-(?=0+[.]))?.*?([.]0*[1-9])", "\\10\\2", whole[k], perl = TRUE)
+  whole <- sub("^[-+]?0*[1-9][0-9]*(?=[.]0+([eE][-+]?0+)?$)", "1", whole, perl = TRUE)
   whole <- paste(value[k], number_codes(place[k], whole, tol))
   value[k] <- length(x) + match(whole, whole)
   says <- function(value) paste(form, vapply(numbers, function(k) paste(value[k], collapse = " "), ""))
@@ -1472,14 +1495,23 @@ line_keys <- function(runs, tol) {
   as_many <- count(loose, run, random) == count(loose, first, random) & !exact %in% exact[random]
   k <- which((count(loose, run) != count(loose, first) | as_many) & nth(lone) <= count(lone, first))
   loose <- ifelse(key %in% key[k], key, loose)
-  held <- u
-  regmatches(held, parts$at) <- lapply(seq_along(u), function(l) {
-    ifelse(moving[numbers[[l]]], random_number, parts$numbers[[l]])
-  })
-  Encoding(held) <- "UTF-8"
+  without <- function(which) {  # the lines, with <number> for the numbers `which`
+    masked <- u
+    regmatches(masked, parts$at) <- lapply(seq_along(u), function(l) {
+      ifelse(which[numbers[[l]]], random_number, parts$numbers[[l]])
+    })
+    Encoding(masked) <- "UTF-8"
+    masked[id]
+  }
+  # (one more than ten times as large as those that move is no time that is the same by chance)
+  k <- unlist(numbers[id[random]])
+  k <- k[order(size[k], decreasing = TRUE)]
+  large <- (size > 10 * size[k][match(place, place[k])]) %in% TRUE
+  held <- ifelse(random, without(moving), ifelse(loose == keys[[2L]], without(moving & timed & !large), lines))
   surplus <- pmin(count(of_form, run), count(of_form, twin)) - pmax(count(of_form, first), count(of_form, first + 1L))
-  known <- list(line = lines, key = key, random = random, loose = loose, beyond = beyond, form = of_form,
-                surplus = surplus, held = ifelse(random, held[id], lines))
+  bare <- says(ifelse(moving | timed, 0L, value))[id]
+  known <- list(line = lines, key = key, random = random, loose = loose, bare = bare, beyond = beyond,
+                form = of_form, surplus = surplus, held = held)
   lapply(seq_along(runs), function(r) lapply(known, `[`, run == r))
 }
 
@@ -1496,9 +1528,11 @@ line_parts <- function(s) {
   re <- paste(random_number, clock, number_re(), sep = "|")
   at <- gregexpr(re, s, perl = TRUE, useBytes = TRUE)  # (quick also in long text that is not ASCII)
   form <- gsub("\\s+", " ", trimws(gsub(re, "#", s, perl = TRUE)))
-  # (no letter comes after a unit, which can be any byte that is not ASCII)
-  unit <- "(?:[mnu]?s|(?:m|milli)?sec(?:ond)?s?|min(?:ute)?s?|h(?:(?:ou)?rs?)?)(?![A-Za-z0-9_\\x80-\\xff])"
-  timed <- gregexpr(sprintf("(?:%s)(?=(?:,[0-9]+)?\\s*%s)", re, unit), s, perl = TRUE, useBytes = TRUE)
+  # (no letter comes after a unit, which can be any byte that is not ASCII, and `m` is one in `3m 20s`)
+  unit <- "(?:[mnu]?s|(?:m|milli)?sec(?:ond)?s?|min(?:ute)?s?|m(?=\\s+[0-9.,]+\\s*s)|h(?:(?:ou)?rs?)?)"
+  unit <- paste0(unit, "(?![A-Za-z0-9_\\x80-\\xff])")
+  # (`?>`: a number is not tried again with fewer digits, which takes very long with a thousand)
+  timed <- gregexpr(sprintf("(?>%s)(?=(?:,[0-9]+)?\\s*%s)", re, unit), s, perl = TRUE, useBytes = TRUE)
   list(numbers = regmatches(s, at), at = at, timed = Map(function(m, t) m[m > 0L] %in% t, at, timed),
        form = gsub(": #", ":#", form, fixed = TRUE))
 }

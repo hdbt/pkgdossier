@@ -39,16 +39,18 @@ another one in each run, as those of parallel workers do, is no part of a rule e
 What is random can also be the same in both runs of a version by chance, as short times
 or the order of a few lines. It then counts as part of the change, when the rule is
 written as well as later, and the difference can show up again although nothing else has
-changed. Accept it again then.
+changed. Accept it again then, or widen the rule by hand. (A time with its unit, as
+\verb{0.01 s}, counts as random all the same if it differs in another line like it, unless it
+is far longer than there or each version shows another one.)
 
 Some rules say less than they could. One for printed output does not say where in it the
 lines are, one for something new in a result, as a field, a row or a number, not what its
 value is, and one for an object over the size caps, for a list or a matrix without names,
-or for one that was \code{NULL} or had numbers before, only its class and size. One for a
-changed plot accepts every later drawing, as only the number of images is part of it, one
-for an unstable step whatever differs between its runs, one for a new error whatever the
-step prints before it, and one for a fixed error what the step then draws, or assigns and
-does not print.
+for an array with more than two dimensions, or for one that was \code{NULL} or had numbers
+before, only its class and size. One for a changed plot accepts every later drawing, as
+only the number of images is part of it, one for an unstable step whatever differs between
+its runs, one for a new error whatever the step prints before it, and one for a fixed error
+what the step then draws, or assigns and does not print.
 
 Rules can also be written or widened by hand. An empty field or \code{*} matches anything,
 and \code{*} and \verb{?} work as wildcards inside a field (\code{step = "fit_*"}), unless a difference

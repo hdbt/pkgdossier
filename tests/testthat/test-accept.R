@@ -196,6 +196,10 @@ test_that("text that is not ASCII is told as it is, and as fast", {
   row <- paste0("Z\u00fcrich ", strrep("8.5412, ", 20000L))
   expect_lt(system.time(d <- changes(c(row, "a"), c(row, "b")))[["elapsed"]], 5)
   expect_equal(d$lines, "- a\n+ b")
+  # nor does a number of a thousand digits take long, which no unit follows
+  row <- strrep("1234567890", 100L)
+  expect_lt(system.time(d <- changes(c(row, "a"), c(row, "b")))[["elapsed"]], 5)
+  expect_equal(d$lines, "- a\n+ b")
 })
 
 test_that("a number that differs from run to run is no part of a rule, the others in its line are", {
@@ -368,9 +372,57 @@ test_that("a time is known, and no line left out, also where both runs show the 
   new <- function(rmse) changes(none, log(fold(rmse, c(0.01, 0.02, 0.01))), none, log(fold(rmse, c(0.02, 0.01, 0.01))))
   d <- new(c(2.31, 2.54, 2.47))
   expect_equal(d$detail[2L], "0 line(s) changed, 0 removed, 3 added")
-  expect_equal(d$lines[2L], paste0("+ fold ", 1:3, ": rmse ", c(2.31, 2.54, 2.47), " (", c("<number>", "<number>", "0.01"),
-                                   " s)", collapse = "\n"))
+  expect_equal(d$lines[2L], paste0("+ fold ", 1:3, ": rmse ", c(2.31, 2.54, 2.47), " (<number> s)", collapse = "\n"))
   expect_false(accept_all(rules_for(d), new(c(9.99, 8.88, 2.47))))
+  # (the rule fits later runs too, in which another time is the same in both)
+  later <- function(rmse) changes(none, log(fold(rmse, c(0.03, 0.02, 0.04))), none, log(fold(rmse, c(0.03, 0.03, 0.02))))
+  expect_equal(c(accept_all(rules_for(d), later(c(2.31, 2.54, 2.47))), accept_all(rules_for(d), later(c(2.4, 2.54, 2.47)))), c(TRUE, FALSE))
+  # but one that is another in each version is a result, as it is without a unit
+  half <- function(...) sprintf("half-life %s h", c(...))
+  expect_equal(told(half(2), half(3, 0.46), half(2), half(3, 0.51)), "- half-life 2 h\n+ half-life 3 h\n+ half-life <number> h")
+  # (also where the time beside it is the same in both runs of one version, and where it is at another place)
+  beside <- function(n) changes(c("fit", half(2, 0.4)), c("model", half(n, 0.4)), c("fit", half(2, 0.5)), c("model", half(n, 0.4)))
+  expect_equal(beside(3)$lines[2L], "- fit\n+ model\n- half-life 2 h\n+ half-life 3 h")
+  expect_false(accept_all(rules_for(beside(3)), beside(4)))
+  above <- function(time) c("fit", half(2), "-", half(time), "end")
+  below <- c("model", "-", half(0.4), "end", half(3))
+  expect_equal(told(above(0.4), below, above(0.5), below), "- fit\n+ model\n- half-life 2 h\n\n+ half-life 3 h")
+  # (and where one version prints another time as well, which is the same in both of its runs)
+  stage <- function(n) changes(c(half(1.1), "mean", half(4.5)), c(half(0.3, 1.1), "mean", half(n)),
+                               c(half(1.2), "mean", half(4.5)), c(half(0.3, 1.3), "mean", half(n)))
+  expect_equal(stage(6.2)$lines[2L], "+ half-life 0.3 h\n- half-life 4.5 h\n+ half-life 6.2 h")
+  expect_false(accept_all(rules_for(stage(6.2)), stage(9.9)))
+  # (and where only a part of the time differs in other lines, with a comma or with two units)
+  took <- function(...) sprintf("took %s s", c(...))
+  expect_equal(told(took("0,2", "2,0"), took("0,2", "3,5"), took("0,3", "2,0"), took("0,4", "3,5")), "- took 2,0 s\n+ took 3,5 s")
+  for (k in c("took %d min %s s", "took %dm %ss")) {
+    out <- function(m, s) sprintf(k, m, s)
+    expect_equal(told(out(c(1L, 3L), c(5, 20)), out(c(2L, 4L), c(5, 10)), out(c(1L, 3L), c(7, 20)), out(c(2L, 4L), c(8, 10))),
+                 paste(c("-", "+", "-", "+"), out(1:4, c("<number>", "<number>", 20, 10)), collapse = "\n"))
+  }
+  # (not where it is random in the other version)
+  expect_equal(told(c("fit", took("3 min 5")), c("model", took("4 min 10")), c("fit", took("3 min 8")), c("model", took("4 min 10"))),
+               "- fit\n+ model\n- took 3 min <number> s\n+ took 4 min <number> s")
+  # (nor where something else differs as well, but for a number that is random in other lines)
+  each <- function(k, time) sprintf("fold %d: %s s", k, time)
+  expect_equal(told(each(1:2, c(0.1, 0.4)), each(c(1, 3), c(0.2, 0.3)), each(1:2, c(0.2, 0.4)), each(c(1, 3), c(0.1, 0.3))),
+               "- fold 2: <number> s\n+ fold 3: <number> s")
+  drawn <- function(n, time) sprintf("n = %d: half-life %s h", n, time)
+  expect_equal(told(drawn(c(512, 498), c(2, 0.4)), drawn(c(505, 530, 471), c(0.3, 3, 0.4)),
+                    drawn(c(512, 505), c(2, 0.5)), drawn(c(505, 530, 488), c(0.3, 3, 0.6))),
+               "- n = 512: half-life 2 h\n+ n = 505: half-life 0.3 h\n+ n = 530: half-life 3 h")
+  # and a new one that is far larger than the times is no time
+  first <- function(n, a, b) changes("fit", c("fit", half(n, a), "912 draws"), "fit", c("fit", half(n, b), "934 draws"))
+  expect_equal(first(75, 0.4, 0.6)$lines[2L], "+ half-life 75 h\n+ half-life <number> h\n+ <number> draws")
+  expect_false(accept_all(rules_for(first(75, 0.4, 0.6)), first(99, 0.4, 0.6)))
+  expect_equal(first("75,00", "0,41", "0,52")$lines[2L], "+ half-life 75,00 h\n+ half-life 0,<number> h\n+ <number> draws")
+  for (k in list(c("5", "0.4", "0.6"), c("0:00:05", "0:00:04", "0:00:06"))) {
+    expect_equal(first(k[1L], k[2L], k[3L])$lines[2L], "+ half-life <number> h\n+ half-life <number> h\n+ <number> draws", label = k[1L])
+  }
+  # (nor are metres a time)
+  expect_equal(told("fit", c("fit", "2 m", "0.4 m"), "fit", c("fit", "2 m", "0.5 m")), "+ 2 m\n+ <number> m")
+  # (nor is a time that is gone told with its number, where the other version has none)
+  expect_equal(told(c("fit", half(5, 0.4)), "fit", c("fit", half(5, 0.6)), "fit"), "- half-life <number> h\n- half-life <number> h")
   # a line that both print is not told, whatever its time was
   times <- list(c(0.01, 0.02, 0.03), c(0.02, 0.03, 0.01), c(0.03, 0.01, 0.02), c(0.01, 0.02, 0.03))
   both <- lapply(times, fold, rmse = c(2.31, 2.54, 2.47))
@@ -388,8 +440,12 @@ test_that("a time is known, and no line left out, also where both runs show the 
   expect_equal(told(none, comma(c(8, 7, 9)), none, comma(c(7, 9, 8))),
                paste0("+ task ", 7:9, ": <number>,<number> sec!", collapse = "\n"))
   # (unless it has as many values as another number: a steady one can have a unit as well)
-  after <- function(events) log(sprintf("after %d s: %d events", c(5, 10), events))
+  after <- function(events, s = c(5, 10)) log(sprintf("after %d s: %d events", s, events))
   expect_equal(told(none, after(3:4), none, after(4:3)), "+ after 5 s: 3 events\n+ after 10 s: 4 events")
+  # (or it is steady in the runs of the other version)
+  s <- c(5, 10, 15)
+  expect_equal(told(after(c(3, 4, 3), s), after(c(3, 4, 3, 4), c(s, 20)), after(c(4, 3, 4), s), after(c(3, 4, 3, 4), c(20, s))),
+               "+ after 20 s: <number> events")
   # where the order says nothing, it is the time also then
   expect_equal(told(none, task(7:9, 1:3), none, task(c(9, 7, 8), 1:3 %% 3 + 1)), paste0("+ task ", 7:9, ": <number> s", collapse = "\n"))
   # there can be two of them, or some that are known already, as no value of theirs comes twice
@@ -477,7 +533,10 @@ test_that("without a unit, a number that both runs show the same values of is a 
 
 test_that("a number with a decimal comma is compared as a whole as well", {
   for (k in list(c("0,7", "0,05", "0,5"), c("0,8", "-0,35", "0,35"), c("2,1", "1,05", "1,5"), c("9,4", "9,004", "9,04"),
-                 c("0,3", "2,0e-08", "2,0e-03"), c("0,7", "0,05.", "0,5."), c("7,1", "1.234,05", "1.234,5"))) {
+                 c("0,3", "2,0e-08", "2,0e-03"), c("0,7", "0,05.", "0,5."), c("7,1", "1.234,05", "1.234,5"),
+                 c("0,7", "1.234.567,05", "1.234.567,5"), c(",7", ",05", ",5"), c("[,1; ,9]", "[,02; ,9]", "[,2; ,9]"),
+                 c(">,7", ">,05", ">,5"), c("1e+05: ,7", "1e+05: ,05", "1e+05: ,5"), c("0,8", ".....-0,35", "......0,35"),
+                 c("0,3", ".....2,0e-08", ".....2,0e-03"), c("0,3", "1,1e-12", "1,0e+00"), c("0,3", "-9,0e-10", "-9,0e-11"))) {
     line <- paste("p =", k)
     changed <- sprintf("- %s\n+ %s", line[2L], line[3L])
     expect_equal(changes(line[2L], line[3L])$lines, changed)
@@ -485,6 +544,7 @@ test_that("a number with a decimal comma is compared as a whole as well", {
     rules <- rules_for(changes(line[1L], line[2L]))
     expect_equal(c(accepts(rules, line[1L], line[2L]), accepts(rules, line[1L], line[3L])), c(TRUE, FALSE), label = line[3L])
   }
+  expect_equal(changes(c(",05", "1e5", "p =,05"), c(",5", "1e6", "p =,5"))$lines, "- ,05\n+ ,5\n- 1e5\n+ 1e6\n- p =,05\n+ p =,5")
   # one that differs from run to run is still no part of the change next to it
   took <- function(word, time) c(word, paste("took", time, "s"), "p = 0,05")
   expect_equal(changes(took("fit", "0,05"), took("model", "0,51"), took("fit", "0,5"), took("model", "0,08"))$lines[2L], "- fit\n+ model")
@@ -492,7 +552,8 @@ test_that("a number with a decimal comma is compared as a whole as well", {
   same <- list(list("b = -0,00", "b = 0,00"), list("b = -0.00", "b = 0.00"), list("b = 0,123456", "b = 0,123457"),
                list("b = 0,0999998", "b = 0,1000001"), list("sum 1,099.9999", "sum 1,100.0000"), list("b = -0,0e+00", "b = 0,0e+00"),
                list("fold 01: 0,51", "fold 1: 0,51"), list("-0 %, n = 1,050", "0 %, n = 1,050"), list("(1,99999]", "(1,100001]"),
-               list(c("0,5 and -0", "1.00001 g"), c("0,5 and 0", "1.00002 g")))
+               list(c("0,5 and -0", "1.00001 g"), c("0,5 and 0", "1.00002 g")), list("12,1e-16", "12,0e+00"),
+               list("It is 0,0999998.", "It is 0,1000001."))
   for (k in same) expect_equal(nrow(changes(k[[1L]], k[[2L]])), 0L, label = k[[1L]][1L])
   # nor is it for a rule, and a version whose runs print two of these has printed one result
   near <- unlist(same[[4L]])
@@ -509,6 +570,32 @@ test_that("a number with a decimal comma is compared as a whole as well", {
   data <- function(word, line) c(word, line)
   expect_equal(changes(data("fit", "a,0,11"), data("model", "a,1,07"), data("fit", "a,2,11"), data("model", "a,0,07"))$lines[2L],
                "- fit\n+ model\n- a,<number>,11\n+ a,<number>,07")
+  expect_equal(changes("fit", data("model", "7,0,05"), "fit", data("model", c("1,0,05", "5,0,05")))$lines[2L],
+               "- fit\n+ model\n+ <number>,0,05")
+  # (and as decimals where the comma parts two numbers in another line of the form, as in the labels of cut())
+  cuts <- function(k, n) c(sprintf(c("1 (-6,%s] 2", "2 (%s,-1] 3"), k), n)
+  expect_equal(changes(c("7,0.5", "8,5", "b"), c("7,0.5", "c", "8,5.00001", "d"))$lines, "+ c\n- b\n+ d")
+  for (k in list(c("-3,05", "-3,5"), c("-0,5", "0,5"), c("1,05e-05", "1,5e-05"))) {
+    expect_equal(changes(cuts(k[1L], "n = 9"), cuts(k[2L], "n = 10"))$lines,
+                 paste(c("-", "+", "-", "+", "-", "+"), c(rbind(cuts(k[1L], "n = 9"), cuts(k[2L], "n = 10"))), collapse = "\n"))
+  }
+  # (and the last digits of a zero are none, whatever is before the comma)
+  for (b in c("x", "0", "12")) {
+    row <- function(k) paste(b, k, sep = ",")
+    expect_equal(changes(c("fit", row("0e+00")), c("model", row("2e-02")), c("fit", row("1e-16")), c("model", row("2e-02")))$lines,
+                 sprintf("- fit\n+ model\n- %s\n+ %s", row("0e+00"), row("2e-02")))
+    expect_equal(changes(c("a", row("0e+00"), "b"), c("new", "c", row("0.0"), "d"))$lines, "- a\n+ new\n+ c\n- b\n+ d")
+  }
+  ids <- function(word, zero, k = zero) c(word, paste(c(5, 12), c(k, zero), sep = ","))
+  expect_equal(changes(ids("fit", "0e+00"), ids("model", "0e+00", "3e-02"), ids("fit", "1e-16"), ids("model", "1e-16", "3e-02"))$lines[2L],
+               "- fit\n+ model\n- 5,0e+00\n+ 5,3e-02")
+  for (k in list(c("0e+00", "1e-10", "3e-02"), c("0e+00", "5e-03", "7e-01"), c("00", "07", "12"))) for (n in list(c(-512, 498), c(3, 9))) {
+    row <- paste0("%s,", k)
+    d <- new(row[1:2], n, c(5, 7))
+    expect_equal(d$lines[2L], paste0("+ <number>,", k[1:2], collapse = "\n"))
+    fits <- function(k) accept_all(rules_for(d), new(row[k], c(4, 627), c(33, 6)))
+    expect_equal(c(fits(1:2), fits(c(1, 3)), fits(3:2)), c(TRUE, FALSE, FALSE), label = k[2L])
+  }
 })
 
 test_that("the lines that changed are told beside times, last digits and lines in random order", {
@@ -594,7 +681,7 @@ test_that("the lines of two versions are matched by what they say, as many as ca
   took <- function(...) sprintf("took %d s", c(...))
   expect_equal(told(c(took(1), "done", took(1, 5)), took(5, 4, 3), c(took(4), "done", took(1, 4)), took(5, 6, 3)), "- done")
   expect_equal(told("a", c("a", took(1, 2)), "a", c("a", took(2, 3))), "+ took <number> s\n+ took <number> s")
-  expect_equal(told(took(0, 0, 0), took(0, 1), took(0, 0, 0), took(0, 0)), "- took 0 s")
+  expect_equal(told(took(0, 0, 0), took(0, 1), took(0, 0, 0), took(0, 0)), "- took <number> s")
   fold <- function(k, time) sprintf("fold %d: %d s", k, time)
   expect_equal(told(c("a", fold(1:2, 1:2)), c("b", fold(2:1, 3:4)), c("a", fold(2:1, 5:6)), c("b", fold(2:1, c(3, 7)))),
                "- a\n+ b")

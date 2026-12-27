@@ -60,11 +60,13 @@ no NEWS file that could be read), and \code{accepted} and \code{accepted_reason}
 \code{lines} has \code{-} before what only the baseline has and \code{+} before what only the
 candidate has. Of changed output, these are all lines that changed, but for those that
 differ only in the width of blanks or in numbers within the \code{tol} of \code{\link[=compare_runs]{compare_runs()}},
-with \verb{<number>} for a number that differs from run to run. Of an object whose class,
-size or names changed, they are these and the names that are gone or new, or, of a text
-vector or a column of a table without names, the texts (of a list or a matrix without
-names, only its size). Such a text can have many lines: \code{print()} cuts it short, and a
-Markdown table, as \code{knitr::kable()} makes one, is better made without it and \code{news}.
+with \verb{<number>} for a number that differs from run to run, and mostly for a time with its
+unit that does so in another line like it (see \code{\link[=accept_differences]{accept_differences()}}). Of an object
+whose class, size or names changed, they are these and the names that are gone or new,
+or, of a text vector or a column of a table without names, the texts (of a list or a
+matrix without names, or an array with more than two dimensions, only its size). Such a
+text can have many lines: \code{print()} cuts it short, and a Markdown table, as
+\code{knitr::kable()} makes one, is better made without it and \code{news}.
 \code{\link[=as.data.frame]{as.data.frame()}} makes a plain data frame of the table, to use where pkgdossier is not
 installed.
 }

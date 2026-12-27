@@ -33,11 +33,13 @@
 #'   `lines` has `-` before what only the baseline has and `+` before what only the
 #'   candidate has. Of changed output, these are all lines that changed, but for those that
 #'   differ only in the width of blanks or in numbers within the `tol` of [compare_runs()],
-#'   with `<number>` for a number that differs from run to run. Of an object whose class,
-#'   size or names changed, they are these and the names that are gone or new, or, of a text
-#'   vector or a column of a table without names, the texts (of a list or a matrix without
-#'   names, only its size). Such a text can have many lines: `print()` cuts it short, and a
-#'   Markdown table, as `knitr::kable()` makes one, is better made without it and `news`.
+#'   with `<number>` for a number that differs from run to run, and mostly for a time with its
+#'   unit that does so in another line like it (see [accept_differences()]). Of an object
+#'   whose class, size or names changed, they are these and the names that are gone or new,
+#'   or, of a text vector or a column of a table without names, the texts (of a list or a
+#'   matrix without names, or an array with more than two dimensions, only its size). Such a
+#'   text can have many lines: `print()` cuts it short, and a Markdown table, as
+#'   `knitr::kable()` makes one, is better made without it and `news`.
 #'   [as.data.frame()] makes a plain data frame of the table, to use where pkgdossier is not
 #'   installed.
 #' @examples

@@ -14,9 +14,10 @@
   unnoticed. The rule now holds every changed line, as a small diff, which
   `differences()` has as well, in the new column `lines`; every name that an object has
   gained or lost; and every text without a name that a text vector or a column of a table
-  has gained or lost. Of a list or a matrix without names, of what was `NULL` or numbers
-  before, and of an object over the size caps, it holds only the class and size. The rule
-  for a changed plot still accepts every later drawing.
+  has gained or lost. Of a list or a matrix without names, of an array with more than two
+  dimensions, of what was `NULL` or numbers before, and of an object over the size caps,
+  it holds only the class and size. The rule for a changed plot still accepts every later
+  drawing.
 
 * Numbers in the rule for printed output, a numeric value or a fixed error are compared as
   `compare_runs()` compares them: within `tol` they are the same, so that the rule fits

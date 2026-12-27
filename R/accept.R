@@ -21,16 +21,18 @@
 #' What is random can also be the same in both runs of a version by chance, as short times
 #' or the order of a few lines. It then counts as part of the change, when the rule is
 #' written as well as later, and the difference can show up again although nothing else has
-#' changed. Accept it again then.
+#' changed. Accept it again then, or widen the rule by hand. (A time with its unit, as
+#' `0.01 s`, counts as random all the same if it differs in another line like it, unless it
+#' is far longer than there or each version shows another one.)
 #'
 #' Some rules say less than they could. One for printed output does not say where in it the
 #' lines are, one for something new in a result, as a field, a row or a number, not what its
 #' value is, and one for an object over the size caps, for a list or a matrix without names,
-#' or for one that was `NULL` or had numbers before, only its class and size. One for a
-#' changed plot accepts every later drawing, as only the number of images is part of it, one
-#' for an unstable step whatever differs between its runs, one for a new error whatever the
-#' step prints before it, and one for a fixed error what the step then draws, or assigns and
-#' does not print.
+#' for an array with more than two dimensions, or for one that was `NULL` or had numbers
+#' before, only its class and size. One for a changed plot accepts every later drawing, as
+#' only the number of images is part of it, one for an unstable step whatever differs between
+#' its runs, one for a new error whatever the step prints before it, and one for a fixed error
+#' what the step then draws, or assigns and does not print.
 #'
 #' Rules can also be written or widened by hand. An empty field or `*` matches anything,
 #' and `*` and `?` work as wildcards inside a field (`step = "fit_*"`), unless a difference
@@ -99,7 +101,7 @@ write_rules <- function(rules, path) {
 # A line that is not valid UTF-8, from an earlier version or an editor, is read in the
 # session's encoding, or as Windows-1252 (Latin-1 and more) where that is UTF-8. A comma too many
 # or a quote that is not closed stops the comparison: what is read wrongly can accept what nobody
-# has read. (Fewer fields are no error, as some leave the last ones out: those match anything.)
+# has read. (Fewer fields are no error, as some leave the last ones out: those are empty.)
 read_rules <- function(path) {
   bad <- function(why, how = "Text with a comma in it needs a double quote at each end.") {
     stop("The rules in ", path, " cannot be read: ", why, ". ", how, call. = FALSE)
