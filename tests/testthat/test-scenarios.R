@@ -784,6 +784,9 @@ test_that("a function that calls itself without end is an error of the step", {
   expect_null(r$error)
   expect_length(r$shown_errors, 1L)
   expect_match(r$transcript, "^Error: ", all = FALSE)
+  # (before R 4.2 it has no class of its own)
+  for (text in runner$overflow_texts) expect_equal(conditionMessage(runner$caught_overflow(simpleError(text))[[1L]]), text)
+  expect_error(runner$caught_overflow(simpleError("no")), "^no$")
   # and leaves nothing behind that the next step would meet
   expect_equal(cap("1 + 1")$printed, "[1] 2")
   # an evaluate before 1.0.0 says nothing of it, but R's last error message does

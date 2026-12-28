@@ -281,6 +281,13 @@ silent_overflow <- function(res, version = utils::packageVersion("evaluate")) {
   if (nzchar(e$message) && version < "1.0.0" && !any(vapply(res, inherits, NA, "error"))) list(e)
 }
 
+# Such an error that evaluate() itself has stopped at, as a list of one; any other goes on. (It has a class of
+# its own from R 4.2 on. Before that it is known by its text only.)
+caught_overflow <- function(e) {
+  text <- ascii_only(utf8_safe(conditionMessage(e)))
+  if (inherits(e, "stackOverflowError") || any(startsWith(text, overflow_texts))) list(e) else stop(e)
+}
+
 # Run one step as a console user meets it: each top-level expression in turn, visible
 # values printed, output and messages in one transcript, warnings listed separately
 # (R prints them after the call), the first error stops the step. Plots go straight to
@@ -320,7 +327,7 @@ capture_step <- function(st, env, plotdir, stem, a) {
   t0 <- proc.time()
   # (evaluate() itself stops at a function that calls itself without end)
   res <- tryCatch(evaluate::evaluate(st$code, envir = env, new_device = FALSE, stop_on_error = if (expect) 0L else 1L,
-                                     output_handler = handler), stackOverflowError = function(e) list(e))
+                                     output_handler = handler), error = caught_overflow)
   dt <- proc.time() - t0
   res <- c(res, silent_overflow(res))
   # Some png devices write a blank file even when nothing is drawn; an empty display

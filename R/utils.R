@@ -50,9 +50,13 @@ git <- function(repo, ..., stop_on_error = TRUE) {
   as.character(out)
 }
 
+# The fields of a DESCRIPTION, as UTF-8. (Its lines are converted first: from R 4.7 on, read.dcf()
+# has the code of each byte that is not UTF-8 in place of it.)
 read_desc <- function(path) {
-  d <- as.list(read.dcf(path)[1L, ])
-  lapply(d, to_utf8, encoding = d$Encoding)
+  declared <- sub("^Encoding:\\s*(.*?)\\s*$", "\\1", grep("^Encoding:", read_utf8(path), value = TRUE), perl = TRUE)
+  con <- textConnection(read_utf8(path, if (length(declared)) declared[1L]), encoding = "UTF-8")
+  on.exit(close(con))
+  lapply(as.list(read.dcf(con)[1L, ]), to_utf8)
 }
 
 # The encoding that a package declares for its files, NULL if it declares none.
