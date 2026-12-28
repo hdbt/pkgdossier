@@ -23,7 +23,7 @@ read_news <- function(pkg_dir, base_version, pkg = NULL, lib = NULL) {
                 note = if (rd) "the candidate's NEWS is in inst/NEWS.Rd, which is not read" else
                   "the candidate has no NEWS file"))
   }
-  lines <- readLines(file.path(pkg_dir, found[1]), warn = FALSE, encoding = "UTF-8")
+  lines <- read_utf8(file.path(pkg_dir, found[1]), declared_encoding(pkg_dir))
   all <- parse_news(lines, md = grepl("\\.md$", found[1]))
   keep <- news_after(all$version, base_version)
   bullets <- all[keep, c("section", "text"), drop = FALSE]

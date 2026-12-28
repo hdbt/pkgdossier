@@ -45,7 +45,8 @@ and each top-level expression a step. Code in \verb{\donttest{}} is run, as
 \verb{R CMD check --as-cran} runs it; code in \verb{\dontrun{}} is not, and the scenario
 notes it. Examples run from the run's own folder.
 \item \code{scenario_file()}: an R file that creates scenarios with \code{\link[=scenario]{scenario()}} and
-\code{\link[=step]{step()}}. Every scenario the file creates is used, in the order created.
+\code{\link[=step]{step()}}. Every scenario the file creates is used, in the order created. The file
+is read as UTF-8, or else in the session's encoding.
 }
 }
 \details{

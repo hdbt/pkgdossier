@@ -125,7 +125,7 @@ write_dossier_md <- function(x, path = NULL, report_url = NULL, max_rows = 20L) 
   text <- paste(out, collapse = "\n")
   if (is.null(path)) return(text)
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
-  writeLines(text, path, useBytes = TRUE)
+  write_utf8(text, path)
   invisible(path)
 }
 

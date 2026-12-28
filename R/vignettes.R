@@ -18,11 +18,11 @@ vignette_scenarios <- function(pkg_dir, src) {
     stop("No vignette sources found in ", vdir, " matching ", paste(src$which, collapse = ", "), ".",
          call. = FALSE)
   }
-  lapply(files, vignette_scenario, time = src$time, values = src$values)
+  lapply(files, vignette_scenario, time = src$time, values = src$values, encoding = declared_encoding(pkg_dir))
 }
 
-vignette_scenario <- function(file, time = TRUE, values = TRUE) {
-  lines <- readLines(file, warn = FALSE, encoding = "UTF-8")
+vignette_scenario <- function(file, time = TRUE, values = TRUE, encoding = NULL) {
+  lines <- read_utf8(file, encoding)
   rnw <- grepl("\\.[Rr]nw$", file)
   pat <- if (rnw) knitr::all_patterns$rnw else knitr::all_patterns$md
   chunks <- split_chunks(lines, pat$chunk.begin, pat$chunk.end, rnw)

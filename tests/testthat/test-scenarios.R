@@ -80,6 +80,36 @@ test_that("scenario files register every scenario they create, in order", {
   sc <- pkgdossier:::file_scenarios(f)
   expect_equal(vapply(sc, `[[`, "", "id"), c("one", "two"))
   expect_equal(sc[[2]]$steps[[1]]$code, "x")
+  # the file can start with the mark that some editors put there, and be in the session's encoding if it is not UTF-8
+  code <- function(lines) {
+    writeLines(lines, f, useBytes = TRUE)
+    lapply(c("native.enc", "latin1"), function(user) {
+      withr::with_options(list(encoding = user), pkgdossier:::file_scenarios(f)[[1L]]$steps[[1L]]$code)
+    })
+  }
+  one <- "scenario('one', step('a', 'run', x <- 'f~r'))"
+  marked <- enc2utf8(c("\ufeff# a comment", sub("~", "\u00fc", one)))
+  if (identical(iconv(iconv("\u00fc", "UTF-8", ""), "", "UTF-8"), "\u00fc")) {
+    expect_equal(code(marked), rep(list("x <- \"f\u00fcr\""), 2L))
+  } else {
+    suppressWarnings(expect_warning(code(marked), "letters that the encoding of this R session lacks"))
+  }
+  if (l10n_info()[["UTF-8"]] || l10n_info()[["Latin-1"]]) {
+    expect_equal(code(sub("~", "\xfc", one, useBytes = TRUE)), rep(list("x <- \"f\u00fcr\""), 2L))
+  }
+  # what stops at its code names it
+  shown <- normalizePath(f)
+  expect_error(code("scenario('one',"), paste("Scenario file", shown, "cannot be read"), fixed = TRUE)
+  writeBin(as.raw(c(0xff, 0xfe, rbind(utf8ToInt(paste0(sub("~", "u", one), "\n")), 0L))), f)
+  expect_error(pkgdossier:::file_scenarios(f), paste("Scenario file", shown, "cannot be read: it is not UTF-8"), fixed = TRUE)
+  # a letter that the session's encoding does not have is another one in the code, unless it is in a comment only
+  writeLines(enc2utf8(c("# \u8868", sub("~", "u", one))), f, useBytes = TRUE)
+  old <- Sys.getlocale("LC_CTYPE")
+  on.exit(suppressWarnings(Sys.setlocale("LC_CTYPE", old)))
+  skip_if(!nzchar(suppressWarnings(Sys.setlocale("LC_CTYPE", "C"))) || l10n_info()[["UTF-8"]], "no other encoding here")
+  expect_no_warning(pkgdossier:::file_scenarios(f))
+  writeLines(enc2utf8(sub("~", "\u8868", one)), f, useBytes = TRUE)
+  expect_warning(pkgdossier:::file_scenarios(f), "letters that the encoding of this R session lacks")
 })
 
 test_that("scenario files in the older list format are read", {
@@ -130,6 +160,65 @@ test_that("help-page examples become one scenario per page, one step per express
   expect_null(ex$workdir)
   expect_error(pkgdossier:::example_scenarios(pkg, from_examples(which = "nope")), "No help-page examples")
   expect_equal(format(from_examples(which = "estimate")), "baseline help-page examples (estimate)")
+})
+
+test_that("files that are not UTF-8 are read in the encoding a package declares, or else as Latin-1", {
+  byte <- function(...) rawToChar(as.raw(c(...)))
+  # a package that has `letter` where the lines below have a `~`
+  package <- function(letter, declared = NULL, page = NULL) {
+    dir <- tempfile("encoded")
+    for (folder in c("man", "vignettes")) dir.create(file.path(dir, folder), recursive = TRUE)
+    put <- function(lines, ...) {
+      writeLines(gsub("~", letter, lines, fixed = TRUE, useBytes = TRUE), file.path(dir, ...), useBytes = TRUE)
+    }
+    put(c("Package: foo", "Version: 1.0", "Author: J~", if (length(declared)) paste("Encoding:", declared)), "DESCRIPTION")
+    put(c("Changes in version 1.0", "", "  o f() is f~r all"), "NEWS")
+    put(c("\\documentclass{article}", "\\begin{document}", "F~r alle", "<<a>>=", "y <- 'f~r'", "@", "\\end{document}"),
+        "vignettes", "v.Rnw")
+    put(c("\\name{f}", "\\alias{f}", if (length(page)) sprintf("\\encoding{%s}", page), "\\title{F~r}", "\\description{d}",
+          "\\examples{", "z <- 'f~r'", "}"), "man", "f.Rd")
+    dir
+  }
+  read_all <- function(dir) {
+    c(pkgdossier:::read_news(dir, "0.9")$bullets$text,
+      pkgdossier:::vignette_scenarios(dir, from_vignettes())[[1L]]$steps[[1L]]$code,
+      pkgdossier:::example_scenarios(dir, from_examples())[[1L]]$steps[[1L]]$code,
+      pkgdossier:::read_desc(file.path(dir, "DESCRIPTION"))$Author)
+  }
+  read <- function(...) read_all(package(...))
+  shown <- function(letter) sprintf(c("f() is f%sr all", "y <- 'f%sr'", "z <- 'f%sr'", "J%s"), letter)
+  u <- "\u00fc"
+  expect_equal(read(byte(0xfc), "latin1"), shown(u))
+  expect_equal(read(byte(0xb3), "latin2"), shown("\u0142"))
+  expect_equal(read(byte(0xfc)), shown(u))
+  expect_equal(read(byte(0xc3, 0xbc)), shown(u))
+  expect_equal(read(byte(0xc3, 0xbc), "UTF-8"), shown(u))
+  # where another encoding is declared than the files have, or none that exists
+  expect_equal(read(byte(0xfc), "UTF-8"), shown(u))
+  expect_equal(read(byte(0xfc), "UTF-8", page = "latin1"), shown(u))
+  expect_equal(read(byte(0xfc), "no-such-encoding"), shown(u))
+  expect_equal(read(byte(0xfc), "ASCII"), shown(u))
+  # nor does the user's option `encoding` say what they are in
+  for (dir in list(package(byte(0xc3, 0xbc), "UTF-8"), package(byte(0xfc), "latin1"))) {
+    withr::with_options(list(encoding = "latin1"), expect_equal(read_all(dir), shown(u)))
+  }
+  # the mark that some editors put at the start is no part of the first line, as a heading
+  dir <- package("u")
+  writeLines(c(paste0(byte(0xef, 0xbb, 0xbf), "# foo 1.0"), "", "* new", "", "# foo 0.9", "", "* old"),
+             file.path(dir, "NEWS.md"), useBytes = TRUE)
+  expect_equal(pkgdossier:::read_news(dir, "0.9")$bullets$text, "new")
+})
+
+test_that("steps of a help page are cut where its expressions end, whatever letters they have", {
+  dir <- tempfile("cut")
+  dir.create(file.path(dir, "man"), recursive = TRUE)
+  code <- c("x <- 'f\u00fcr'; y <- 2 # \u8868", "  z <- c('\u8868\u80fd',", "    'a') # \u540d\u524d",
+            "w <- 1\u3000# (R takes this blank for one)", "v <- 2", "#line 1 is no directive", "u <- 3")
+  writeLines(enc2utf8(c("\\name{f}", "\\title{F}", "\\description{d}", "\\examples{", code, "}")),
+             file.path(dir, "man", "f.Rd"), useBytes = TRUE)
+  steps <- pkgdossier:::example_scenarios(dir, from_examples())[[1L]]$steps
+  expect_equal(vapply(steps, `[[`, "", "code"),
+               c("x <- 'f\u00fcr'", "y <- 2", "z <- c('\u8868\u80fd',\n    'a')", "w <- 1", "v <- 2", "u <- 3"))
 })
 
 test_that("chunk headers, #| options, Rnw and stored-result flags are parsed", {

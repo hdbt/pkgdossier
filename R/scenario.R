@@ -118,7 +118,8 @@ print.pkgdossier_scenario <- function(x, ...) {
 #'   `R CMD check --as-cran` runs it; code in `\dontrun{}` is not, and the scenario
 #'   notes it. Examples run from the run's own folder.
 #' * `scenario_file()`: an R file that creates scenarios with [scenario()] and
-#'   [step()]. Every scenario the file creates is used, in the order created.
+#'   [step()]. Every scenario the file creates is used, in the order created. The file
+#'   is read as UTF-8, or else in the session's encoding.
 #'
 #' Vignettes that read stored results (`readRDS()`, `load()`, `cache = TRUE`) are
 #' run as they are and flagged in the report: their numbers do not test the
@@ -205,7 +206,23 @@ file_scenarios <- function(path) {
   host$scenario <- scenario
   host$step <- step
   env <- new.env(parent = host)
-  sys.source(path, envir = env, keep.source = FALSE)
+  if (looks_utf16(path)) {
+    stop("Scenario file ", path, " cannot be read: it is not UTF-8 but looks like UTF-16. Save it as UTF-8.", call. = FALSE)
+  }
+  # (as UTF-8 in every session, or else in the session's encoding)
+  lines <- read_utf8(path, if (!l10n_info()[["UTF-8"]]) "")
+  # (Windows has a similar letter for some that it lacks, such as u for \u00fc)
+  code <- grep("^\\s*#", lines, value = TRUE, invert = TRUE)
+  if (!identical(iconv(iconv(code, "UTF-8", ""), "", "UTF-8"), code)) {
+    warning("Scenario file ", path, " has letters that the encoding of this R session lacks: its steps run with ",
+            "others in their place. Run it in a UTF-8 session.", call. = FALSE)
+  }
+  code <- tryCatch(parse(text = lines, keep.source = FALSE), error = function(e) {
+    stop("Scenario file ", path, " cannot be read: ", conditionMessage(e), call. = FALSE)
+  })
+  old <- options(topLevelEnvironment = env, keep.source = FALSE)  # (as sys.source() has them)
+  on.exit(options(old), add = TRUE)
+  for (e in code) eval(e, env)
   found <- registry$items
   # the format of the scripts this package grew out of: a `scenarios` list of
   # list(id, title, source, steps), each step list(id, kind, expr, label, ...)

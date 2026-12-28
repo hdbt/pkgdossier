@@ -476,7 +476,7 @@ dir_identity <- function(path, skip = NULL) {
 build_ignored <- function(rel, path) {
   f <- file.path(path, ".Rbuildignore")
   if (!length(rel) || !file.exists(f)) return(logical(length(rel)))
-  pats <- readLines(f, warn = FALSE)
+  pats <- read_utf8(f)
   pats <- pats[nzchar(trimws(pats))]
   if (!length(pats)) return(logical(length(rel)))
   vapply(rel, function(r) {
@@ -541,9 +541,9 @@ baseline_tag_check <- function(d, base) {
   if (is.null(tagged)) return(sprintf("could not export tag %s from %s", d$base_tag, d$repo))
   a <- file.path(base$unpacked, "R")
   b <- file.path(tagged, "R")
-  fa <- list.files(a)
-  fb <- list.files(b)
-  rd <- function(f) sub("\r$", "", readLines(f, warn = FALSE))
+  fa <- list.files(a, recursive = TRUE)  # (as in R/unix and R/windows)
+  fb <- list.files(b, recursive = TRUE)
+  rd <- function(f) sub("\r$", "", readLines(f, warn = FALSE), useBytes = TRUE)  # (in any encoding)
   common <- intersect(fa, fb)
   differ <- c(setdiff(union(fa, fb), common),
               Filter(function(f) !identical(rd(file.path(a, f)), rd(file.path(b, f))), common))

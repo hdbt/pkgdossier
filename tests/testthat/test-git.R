@@ -49,3 +49,33 @@ test_that("git_ref sources are exported, built and checked against a tag", {
   d3$base_tag <- "no-such-tag"
   expect_match(pkgdossier:::baseline_tag_check(d3, vers2$base), "could not export tag no-such-tag")
 })
+
+test_that("R code in any encoding is checked against a tag", {
+  skip_if(!nzchar(Sys.which("git")), "git is not available")
+  repo <- tempfile("ud-git-latin1-")
+  installed <- tempfile("ud-latin1-")
+  for (dir in c(repo, installed)) dir.create(file.path(dir, "R"), recursive = TRUE)
+  g <- function(...) {
+    system2("git", c("-C", shQuote(repo), "-c", "user.name=fixture", "-c", "user.email=fixture@example.org",
+                     "-c", "core.autocrlf=false", ...), stdout = TRUE, stderr = TRUE)
+  }
+  code <- function(byte, end) c(charToRaw("f <- 'M"), as.raw(byte), charToRaw(paste0("ller'", end)))
+  writeBin(code(0xfc, "\n"), file.path(repo, "R", "f.R"))
+  # (R/ can have the folders `unix` and `windows`)
+  for (dir in c(repo, installed)) {
+    dir.create(file.path(dir, "R", "windows"))
+    writeLines("g <- 1", file.path(dir, "R", "windows", "g.R"))
+  }
+  writeLines(c("Package: udlatin1", "Version: 1.0.0", "Encoding: latin1"), file.path(repo, "DESCRIPTION"))
+  g("init", "-q")
+  g("add", "-A")
+  g("commit", "-q", "-m", "1.0.0")
+  g("tag", "v1.0.0")
+  d <- dossier("udlatin1", base = local_path(installed), candidate = git_ref(repo, "HEAD"), base_tag = "v1.0.0")
+  check <- function(...) {
+    writeBin(code(...), file.path(installed, "R", "f.R"))
+    pkgdossier:::baseline_tag_check(d, list(unpacked = installed))
+  }
+  expect_equal(check(0xfc, "\r\n"), "R/ identical to v1.0.0 (line endings aside)")
+  expect_equal(check(0xf6, "\r\n"), "R/ differs from v1.0.0 in 1 file(s): f.R")
+})

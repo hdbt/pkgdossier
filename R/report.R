@@ -34,15 +34,15 @@ write_dossier_html <- function(x, dir, notes = NULL) {
   }
   data <- dossier_data(x, plot_path = copy_plot)
   json <- to_json(data)
-  writeLines(c("window.DOSSIER = ", json, ";"), file.path(dir, "data.js"), useBytes = TRUE)
+  write_utf8(c("window.DOSSIER = ", json, ";"), file.path(dir, "data.js"))
 
   tpl <- system.file("report", "dossier.html", package = "pkgdossier", mustWork = TRUE)
-  html <- readLines(tpl, warn = FALSE, encoding = "UTF-8")
+  html <- read_utf8(tpl)
   html <- gsub("__PKG__", html_escape(x$meta$pkg), html, fixed = TRUE)
   html <- gsub("__BASE_VERSION__", html_escape(x$meta$labels$base), html, fixed = TRUE)
   html <- gsub("__CAND_VERSION__", html_escape(x$meta$labels$cand), html, fixed = TRUE)
   page <- file.path(dir, "dossier.html")
-  writeLines(enc2utf8(html), page, useBytes = TRUE)
+  write_utf8(html, page)
 
   notes_out <- file.path(dir, "notes.js")
   if (!is.null(notes)) {
@@ -105,7 +105,7 @@ write_dossier_json <- function(x, path) {
     f <- normalizePath(files, winslash = "/", mustWork = FALSE)
     sub(paste0("^", gsub("([][{}()+*^$|\\\\.?])", "\\\\\\1", work), "/"), "", f)
   }
-  writeLines(to_json(dossier_data(x, plot_path = rel), pretty = TRUE), path, useBytes = TRUE)
+  write_utf8(to_json(dossier_data(x, plot_path = rel), pretty = TRUE), path)
   invisible(path)
 }
 

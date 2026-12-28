@@ -51,8 +51,48 @@ git <- function(repo, ..., stop_on_error = TRUE) {
 }
 
 read_desc <- function(path) {
-  d <- read.dcf(path)
-  as.list(d[1L, ])
+  d <- as.list(read.dcf(path)[1L, ])
+  lapply(d, to_utf8, encoding = d$Encoding)
+}
+
+# The encoding that a package declares for its files, NULL if it declares none.
+declared_encoding <- function(pkg_dir) {
+  f <- file.path(pkg_dir, "DESCRIPTION")
+  if (file.exists(f)) read_desc(f)$Encoding
+}
+
+# The lines of a text file, as UTF-8: those that are not are converted from other_encoding().
+read_utf8 <- function(path, encoding = NULL) {
+  con <- file(path, "r", encoding = "native.enc")  # that is, not converted
+  on.exit(close(con))
+  lines <- to_utf8(readLines(con, warn = FALSE), encoding)
+  if (length(lines)) lines[1L] <- sub("^\ufeff", "", lines[1L])  # the mark some editors put at the start
+  lines
+}
+
+# Whether a file has a byte that is 0, as UTF-16 has beside each ASCII character, and text of no other encoding.
+looks_utf16 <- function(path) any(readBin(path, "raw", file.size(path)) == 0L)
+
+# Writes a text file, as UTF-8 whatever the session's encoding and the user's option `encoding` are.
+write_utf8 <- function(lines, path) {
+  con <- file(path, "w", encoding = "native.enc")  # that is, not converted
+  on.exit(close(con))
+  writeLines(enc2utf8(lines), con, useBytes = TRUE)
+}
+
+to_utf8 <- function(x, encoding = NULL) {
+  other <- !validUTF8(x)
+  if (any(other)) x[other] <- iconv(x[other], other_encoding(encoding), "UTF-8", sub = "byte")
+  Encoding(x) <- "UTF-8"
+  x
+}
+
+# What text is in that is not valid UTF-8, and so not ASCII either: the encoding that is declared,
+# if that is another one that R knows, or else Windows-1252 (Latin-1 and more).
+other_encoding <- function(declared = NULL) {
+  known <- !is.null(declared) && !grepl("^(utf-?8|latin-?1|(us-)?ascii)$", declared, ignore.case = TRUE) &&
+    !is.null(tryCatch(iconv("a", declared, "UTF-8"), error = function(e) NULL))
+  if (known) declared else "CP1252"
 }
 
 safe_id <- function(x) {

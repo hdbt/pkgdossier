@@ -46,6 +46,23 @@ test_that("example_comparison() reads the stored comparison and installs nothing
   expect_false(dir.exists(file.path(tempdir(), "pkgdossier-example")))
 })
 
+test_that("reports are written as UTF-8, whatever the option `encoding` says", {
+  cmp <- example_comparison()
+  cmp$differences$cand[1L] <- "caf\u00e9"
+  cmp$meta$pkg <- "caf\u00e9"
+  for (user in c("native.enc", "latin1", "UTF-8")) {
+    dir <- tempfile("written-")
+    files <- withr::with_options(list(encoding = user), {
+      page <- write_dossier_html(cmp, dir = dir)
+      c(page, file.path(dir, "data.js"), write_dossier_md(cmp, file.path(dir, "a.md")), write_dossier_json(cmp, file.path(dir, "a.json")))
+    })
+    for (f in files) {
+      text <- readChar(f, file.size(f), useBytes = TRUE)
+      expect_true(grepl("caf\xc3\xa9", text, fixed = TRUE, useBytes = TRUE), label = paste(basename(f), user))
+    }
+  }
+})
+
 test_that("the stored example comparison was made by this version of pkgdossier", {
   # rebuild it with Rscript dev/build-example-comparison.R
   skip_on_cran()

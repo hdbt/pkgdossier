@@ -524,7 +524,7 @@ run_jobs <- function(jobs, workers, timeout, step_timeout, quiet, done, timed_ou
             reason <- crash_reason(job$log, job$p)
             # the restart starts a new log: keep this one's account of the crash
             kept <- file.path(job$out, paste0("crash-", gsub("[/\\\\]", "__", in_step), ".txt"))
-            crash_log <- tryCatch(readLines(job$log, warn = FALSE), error = function(e) character())
+            crash_log <- read_log(job$log)
             start <- utils::tail(grep(": starting$", crash_log), 1L)
             writeLines(if (length(start)) crash_log[seq.int(start, length(crash_log))] else crash_log, kept)
             reason <- sprintf("%s; R's report is in %s", reason, basename(kept))
@@ -566,10 +566,17 @@ reset_run <- function(job) {
   invisible()
 }
 
+# The lines of a run's log. R writes it in the session's encoding, and what a step prints past R, as
+# another program does, can be in any: a line that is not UTF-8 would give a warning each time the
+# log is looked at.
+read_log <- function(log) {
+  tryCatch(read_utf8(log, if (!l10n_info()[["UTF-8"]]) ""), error = function(e) character())
+}
+
 # Why the process died, from its log after the step's "starting" line: R's own
 # report of a caught signal, else the exit status.
 crash_reason <- function(log, p) {
-  lines <- tryCatch(readLines(log, warn = FALSE), error = function(e) character())
+  lines <- read_log(log)
   start <- utils::tail(grep(": starting$", lines), 1L)
   after <- if (length(start)) lines[seq.int(start, length(lines))] else lines
   caught <- regmatches(after, regexpr("caught (segfault|illegal operation|bus error|SIGPIPE)", after))
@@ -589,7 +596,7 @@ current_step <- function(log) log_position(log)$step
 log_position <- function(log) {
   none <- list(step = NULL, exec = NULL, done = 0L)
   if (!file.exists(log)) return(none)
-  lines <- tryCatch(readLines(log, warn = FALSE), error = function(e) character())
+  lines <- read_log(log)
   marks <- regmatches(lines, regexec("^\\[[^]]*\\] (\\S+): (starting|finished|repeat [0-9]+)$", lines, perl = TRUE))
   marks <- marks[lengths(marks) == 3L]
   if (!length(marks)) return(none)
@@ -605,7 +612,7 @@ run_failed <- function(e, run, log, timeout) {
   } else {
     paste0("failed: ", conditionMessage(e))
   }
-  tail <- if (file.exists(log)) utils::tail(readLines(log, warn = FALSE), 15L) else character()
+  tail <- if (file.exists(log)) utils::tail(read_log(log), 15L) else character()
   stop("Run ", run, " ", what,
        if (length(tail)) paste0("\nLast lines of ", log, ":\n", paste(tail, collapse = "\n")),
        call. = FALSE)

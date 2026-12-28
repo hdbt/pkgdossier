@@ -125,10 +125,11 @@ test_that("a step over step_timeout is recorded as an error and the run goes on"
     "  step('after', 'run', b <- a + 1, values = TRUE))"
   ))
   prepare_versions(d, ask = FALSE, quiet = TRUE)
-  msgs <- capture_messages(run_scenarios(d, step_timeout = 3))
-  expect_true(any(grepl("steps/hang took more than 3 s", msgs, fixed = TRUE)))
+  # (on a busy computer, a step that does next to nothing can take over 2 s)
+  msgs <- capture_messages(run_scenarios(d, step_timeout = 6))
+  expect_true(any(grepl("steps/hang took more than 6 s", msgs, fixed = TRUE)))
   res <- readRDS(file.path(d$work, "runs", "base_a", "results.rds"))$scenarios$steps$steps
-  expect_equal(res$hang$error, "timed out after 3 s")
+  expect_equal(res$hang$error, "timed out after 6 s")
   expect_true(res$hang$timed_out)
   expect_null(res$after$error)
   expect_equal(res$after$values$value, 2)
@@ -138,11 +139,11 @@ test_that("a step over step_timeout is recorded as an error and the run goes on"
 
 test_that("the step limit is per execution, and a version's second run does not restart a hang", {
   skip_on_cran()
-  # three executions of 1.5 s each: over 3 s together, but each under the limit
-  d <- runs_dossier("scenario('t', step('slow', 'fit', Sys.sleep(1.5), time = TRUE))")
+  # three executions of 2.5 s each: over 6 s together, but each under the limit (also on a busy computer)
+  d <- runs_dossier("scenario('t', step('slow', 'fit', Sys.sleep(2.5), time = TRUE))")
   d$reps <- 2L
   prepare_versions(d, ask = FALSE, quiet = TRUE)
-  plan <- run_scenarios(d, step_timeout = 3, quiet = TRUE)
+  plan <- run_scenarios(d, step_timeout = 6, quiet = TRUE)
   expect_equal(plan$timed_out, c("", ""))
   res <- readRDS(file.path(d$work, "runs", "base_a", "results.rds"))$scenarios$t$steps$slow
   expect_equal(nrow(res$reps), 2L)
@@ -150,7 +151,7 @@ test_that("the step limit is per execution, and a version's second run does not 
   d2 <- runs_dossier("scenario('h', step('hang', 'run', Sys.sleep(120)), step('after', 'run', z <- 1, values = TRUE))")
   d2$order <- "abba"
   prepare_versions(d2, ask = FALSE, quiet = TRUE)
-  msgs <- capture_messages(plan <- run_scenarios(d2, step_timeout = 3))
+  msgs <- capture_messages(plan <- run_scenarios(d2, step_timeout = 6))
   expect_true(any(grepl("base_b: not starting h/hang, which timed out in base_a", msgs, fixed = TRUE)))
   expect_true(any(grepl("cand_b: not starting h/hang, which timed out in cand_a", msgs, fixed = TRUE)))
   expect_equal(plan$timed_out, rep("h/hang", 4L))
@@ -160,7 +161,7 @@ test_that("the step limit is per execution, and a version's second run does not 
   cmp <- compare_runs(d2)
   expect_equal(summary(cmp)$status[summary(cmp)$step == "hang"], "error_both")   # both runs agree
   out <- capture.output(print(cmp))
-  expect_true(any(grepl("h timed out under both versions at step_timeout = 3 s (1 step)", out, fixed = TRUE)))
+  expect_true(any(grepl("h timed out under both versions at step_timeout = 6 s (1 step)", out, fixed = TRUE)))
 })
 
 test_that("timings of runs from different calls are not labelled", {
@@ -227,7 +228,7 @@ test_that("a step whose process dies is recorded and the run goes on", {
     "scenario('dies',",
     "  step('before', 'run', { a <- 1; n <- length(dir(pattern = '^written')); file.create(paste0('written', n)) },",
     "       values = TRUE),",
-    "  step('quit', 'run', quit(save = 'no', status = 3)),",
+    "  step('quit', 'run', { cat('M\\xfcller\\n', file = stderr()); quit(save = 'no', status = 3) }),",
     "  step('after', 'run', b <- a + 1, values = TRUE))"
   ))
   prepare_versions(d, ask = FALSE, quiet = TRUE)
@@ -238,7 +239,10 @@ test_that("a step whose process dies is recorded and the run goes on", {
   res <- readRDS(file.path(d$work, "runs", "base_a", "results.rds"))$scenarios$dies$steps
   expect_equal(res$quit$error,
                "R stopped in this step: the R process ended with exit status 3; R's report is in crash-dies__quit.txt")
-  expect_true(file.exists(file.path(d$work, "runs", "base_a", "crash-dies__quit.txt")))
+  report <- file.path(d$work, "runs", "base_a", "crash-dies__quit.txt")
+  expect_true(file.exists(report))
+  # (what the step wrote past R can have any bytes, and is text there)
+  if (l10n_info()[["UTF-8"]]) expect_true("M\u00fcller" %in% readLines(report, encoding = "UTF-8"))
   expect_true(res$quit$crashed)
   expect_equal(res$after$values$value[res$after$values$path == "b"], 2)   # earlier steps ran again; later ones run
   # from a fresh folder: what the stopped attempt wrote is gone

@@ -134,6 +134,23 @@
   The runner changed, so the first `run_scenarios()` after upgrading makes every run
   again.
 
+* Files of a package that are not UTF-8 are read in the encoding that its DESCRIPTION
+  declares, or else as Windows-1252. A NEWS file in Latin-1 stopped `compare_runs()`, R
+  code in Latin-1 stopped `prepare_versions()` when `base_tag` was given, and the examples
+  of a help page in Latin-1 were left out. A line in another encoding that a step prints
+  past R, as a program that it calls can, no longer gives a warning each time the run's
+  log is read. A scenario file is read as UTF-8 in every session, too, or else in the
+  session's encoding, and is named when it cannot be read; a warning says so if it has
+  letters that the session's encoding lacks. The user's `options(encoding = )` no longer
+  changes what is read from help pages and scenario files, or what the reports hold.
+
+* The examples of a help page are cut into steps at the right places also where a line has
+  letters that are not ASCII before a comment or a second expression. The steps could lack
+  characters, or stop the run.
+
+* `prepare_versions()` with a `base_tag` no longer stops for a package with a folder
+  `R/unix` or `R/windows`.
+
 * The library folder a version is installed in, as `system.file()` shows it, is written
   `<library>` in what a step prints or returns. Each version has its own, so a step that
   showed the path had a difference that was pkgdossier's, not the package's.

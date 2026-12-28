@@ -439,7 +439,7 @@ test_that("objects are found again by identity also where R has no hashtab()", {
     x <- list(1:3)
     attr(x, "row.names") <- 1:3
     class(x) <- c("data.table", "data.frame")
-    names(x) <- "id"
+    attr(x, "names") <- "id"  # (names<- has a method once a test has loaded data.table)
     x
   })
   expect_equal(names(attributes(env$dt)), c("row.names", "class", "names"))
@@ -502,6 +502,39 @@ test_that("a package loaded before the scenarios is watched as a step, but not c
   writeLines(c("[t] (preload)/data.table: starting", "[t] (preload)/data.table: finished",
                "[t] s/one: starting", "[t] s/one: finished"), log)
   expect_equal(pkgdossier:::log_position(log)$done, 1L)
+})
+
+test_that("a run's log is read whatever encoding another program printed to it", {
+  log <- tempfile()
+  # ("\x84" is an umlaut in the code page of a German console, "\xfc" is one in Latin-1)
+  writeLines(c("[t] s/one: starting", "Datentr\x84ger C:", "[t] s/one: finished", "[t] s/two: starting", "M\xfcller",
+               " *** caught segfault ***"), log, useBytes = TRUE)
+  dead <- list(get_exit_status = function() 1L)
+  expect_silent({
+    at <- pkgdossier:::log_position(log)
+    why <- pkgdossier:::crash_reason(log, dead)
+  })
+  expect_equal(at, list(step = "s/two", exec = "s/two starting", done = 1L))
+  expect_equal(why, "segfault")
+  message <- conditionMessage(tryCatch(pkgdossier:::run_failed(simpleError("no"), "base_a", log, 9), error = identity))
+  expect_true(all(validUTF8(pkgdossier:::read_log(log))))
+  expect_match(message, "ller\n *** caught segfault", fixed = TRUE)
+  # (a session in another encoding takes the line for one in that, and stop() converts it)
+  if (l10n_info()[["UTF-8"]]) expect_match(message, "M\u00fcller\n", fixed = TRUE)
+})
+
+test_that("what R itself writes to a run's log is read in the session's encoding", {
+  here <- Sys.getlocale("LC_CTYPE")
+  withr::defer(suppressWarnings(Sys.setlocale("LC_CTYPE", here)))
+  words <- c("Polish_Poland.1250" = "B\u0142\u0105d", "Japanese_Japan.932" = "\u8868\u80fd")
+  words <- c(words, "pl_PL.ISO8859-2" = words[[1L]], "ja_JP.SJIS" = words[[2L]])
+  for (session in names(words)) if (nzchar(suppressWarnings(Sys.setlocale("LC_CTYPE", session)))) {
+    log <- tempfile()
+    con <- file(log, "w")
+    writeLines(words[[session]], con)
+    close(con)
+    expect_identical(utf8ToInt(pkgdossier:::read_log(log)), utf8ToInt(words[[session]]), label = session)
+  }
 })
 
 test_that("R6 objects and data.tables: changes are not repeated, reads are", {
