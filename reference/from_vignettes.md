@@ -8,7 +8,8 @@
   `eval = FALSE` are listed as not run; an `eval` option that is an
   expression is evaluated in the vignette's environment when the chunk
   is reached. Every visible value is printed and its numbers collected,
-  as is every object a chunk assigns at top level.
+  as are those of every object a chunk assigns at top level (see
+  [`step()`](https://hdbt.github.io/pkgdossier/reference/step.md)).
 
 - `from_examples()`: the examples on the baseline's help pages, read
   from the `man/` folder of its source tarball as `R CMD check` reads
@@ -21,7 +22,8 @@
 - `scenario_file()`: an R file that creates scenarios with
   [`scenario()`](https://hdbt.github.io/pkgdossier/reference/step.md)
   and [`step()`](https://hdbt.github.io/pkgdossier/reference/step.md).
-  Every scenario the file creates is used, in the order created.
+  Every scenario the file creates is used, in the order created. The
+  file is read as UTF-8, or else in the session's encoding.
 
 ## Usage
 

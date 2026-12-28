@@ -92,7 +92,9 @@ its kind. With `values = TRUE` the step also collects every number,
 short string, date and time inside its visible value, and inside any
 object it assigns at top level, keyed by path, plus the class, size and
 names of each object and the element names a user's code might read
-(`x$foo$bar`). "Values" in
+(`x$foo$bar`). An object of which it assigns a part (`d$fit <- fit`)
+counts as well, but not one that only code inside `if`, a loop or
+another call assigns. "Values" in
 [`compare_runs()`](https://hdbt.github.io/pkgdossier/reference/compare_runs.md)
 says how they are compared.
 

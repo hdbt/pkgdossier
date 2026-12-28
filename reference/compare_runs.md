@@ -80,7 +80,11 @@ compare_runs(
   counted: an example that prints
   [`sessionInfo()`](https://rdrr.io/r/utils/sessionInfo.html) or
   [`packageDescription()`](https://rdrr.io/r/utils/packageDescription.html)
-  shows them, and they differ between any two versions.
+  shows them, and they differ between any two versions. So is the
+  package's own version as
+  [`packageVersion()`](https://rdrr.io/r/utils/packageDescription.html)
+  gives it, whatever its path. (Where a step prints them, the printed
+  lines are changed output all the same.)
 
 ## Value
 
@@ -151,21 +155,49 @@ not from a change in method.
 **Values.** In steps that collect values (see
 [`step()`](https://hdbt.github.io/pkgdossier/reference/step.md)),
 numbers are compared as numbers, and strings of up to 120 characters,
-factors, dates and times as text. Each object is compared by its class,
-its size (the length of a vector or list, the rows of a table, the
-dimensions of a matrix) and its names too, and `detail` says which
-changed: a result that got shorter is one `value_moved`, `length 5` to
-`length 3`, not one for each element it lost. Elements and rows are
-matched by name where they have names, so their order is not compared,
-and else by their place. The text of a vector or table that got longer
-or shorter is matched in order instead, so that an element put in at the
-start does not count as a change of every other: only text that was
-replaced is reported beside the new size, by its place in the baseline,
-and the report lists the elements only one version has. Not told apart
-are whole numbers stored as integers or as doubles, and strings of more
-than 120 characters. Time differences are compared by class and size
-only, since most say how long something took, and the time or date of
-the run itself ([`Sys.time()`](https://rdrr.io/r/base/Sys.time.html),
+factors, dates, months, times and package versions as text. Each object
+is compared by its class, its size (the length of a vector or list, the
+rows of a table, the dimensions of a matrix) and its names too, and
+`detail` says which changed: a result that got shorter is one
+`value_moved`, `length 5` to `length 3`, not one for each element it
+lost. A column of a table that has several values in each row is
+compared value by value as well: `x$m[b,sd]` is what the matrix `m` has
+in the row `b` and its own column `sd`, `x$d$v[b]` is in the column `v`
+of the table `d`, `x$l[[b]]` is an element of the list `l`, and
+`x$p@day[b]` is in the slot `day` of `p`, a column of an S4 class. What
+an S7 object that extends a vector, a list or a table has beside its
+properties is `x@.data`, and what such an S4 object has beside its slots
+is `x@.Data`.
+
+The values that a step shows are compared by the expressions that show
+them, so that one which only one version shows does not move the others.
+Where a step shows several, they are called `#1`, `#2` and so on
+(`#2$est[b]`). A single one is `(value)`, and what is in it is named
+without that (`est[b]`), unless the step assigns an object that has the
+name of one of its elements: then it is `#1` as well (`#1$est[b]`).
+
+Elements and rows are matched by name where they have names, so their
+order is not compared, and else by their place. The name of a row is its
+text in the first column of text or factors in which no text comes twice
+(`<NA>` for one that is missing), or in all such columns together; the
+row names count, and are compared, only where a table has none of these.
+The text of a vector or table that got longer or shorter is matched in
+order instead, so that an element put in at the start does not count as
+a change of every other: only text that was replaced is reported beside
+the new size, by its place in the baseline, and the report lists the
+elements only one version has.
+
+Whole numbers stored as integers or as doubles are the same, and so are
+strings of more than 120 characters. Time differences, most of which say
+how long something took, and complex and raw vectors are compared by
+class and size only. Of an object of the `skip_classes` of
+[`dossier()`](https://hdbt.github.io/pkgdossier/reference/dossier.md)
+only the class is compared, and the number of rows if it is a table.
+Attributes other than class, size and names are not compared. The report
+says what the `caps` of
+[`dossier()`](https://hdbt.github.io/pkgdossier/reference/dossier.md)
+left out. The time or date of the run itself
+([`Sys.time()`](https://rdrr.io/r/base/Sys.time.html),
 [`Sys.Date()`](https://rdrr.io/r/base/Sys.time.html)) is no difference.
 
 **Determinism.** With `order = "abba"` each version ran twice, and its
@@ -174,17 +206,19 @@ rules. What differs between them comes from the step (unseeded
 randomness, a clock), not from the version, and is left out of the
 comparison of the versions: the numbers and short strings, the objects
 whose class, size or names differ, the element names, the warnings (also
-when only their numbers differ, as a convergence warning that names its
-gradient), the condition classes, the images whose drawing differs (when
-both versions draw as many images), the number of images, and the lines
-of the console output and of the printed value that differ. The step
-gets an `unstable` difference that says what was left out (`detail`),
-and the rest of the step is compared as usual; a step whose only
-difference is `unstable` has status `"unstable"`. When one run errors
-and the other does not, one run does not run the step, or both error but
-in one R stopped in it, it timed out or pkgdossier could not capture it,
-nothing in the step is compared. With two runs per version, a number or
-short string counts as moved only when it moved between every run of the
+when only their numbers differ, as in a convergence warning that names
+its gradient), the condition classes, the images whose drawing differs
+(when both versions draw as many images), the number of images, and the
+lines of the console output and of the printed value that differ. The
+step gets an `unstable` difference that says what was left out
+(`detail`), and the rest of the step is compared as usual; a step whose
+only difference is `unstable` has status `"unstable"`. A warning whose
+numbers differ is still new, or gone, when both runs of one version give
+it and neither run of the other does. When one run errors and the other
+does not, one run does not run the step, or both error but in one R
+stopped in it, it timed out or pkgdossier could not capture it, nothing
+in the step is compared. With two runs per version, a number or short
+string counts as moved only when it moved between every run of the
 baseline and every run of the candidate, as `slower` and `faster` need
 every timing beyond the other version's; in the same way, the console
 output or the printed value has changed only when it changed both
@@ -229,20 +263,22 @@ written after the baseline's version. For each step, the bullets that
 name a function of the package the step uses are attached to the step
 and to each of its differences (column `news`). A function is "used"
 when its name appears in the step's code, when it is a method for the
-class of the step's last visible value (so `print.myclass()` for a
-printed `myclass` object), or when it produced an object the step uses:
-`fit <- fit_model(d)` in one step makes `summary(fit)` in a later step
-use `fit_model()` too, following assignments through the scenario. An
-object assigned anew no longer counts as made by what made its old
-value. A bullet "names" a function as `fn()`, `pkg::fn()`, `` `fn` ``,
-or, for names with a dot or an underscore, the bare name. A difference
-whose step has no such bullet gets `no_news = TRUE`, or `NA` when the
-candidate has no NEWS file that could be read. A large release can have
-dozens of bullets for a step, so each difference keeps at most three,
-those naming an element of its path first (`converged` for
-`fit$diagnostics$converged`), then those using a word that fits its kind
-(`plot` for `plot_changed`). This finds candidates only; whether a
-bullet covers the change is for the reader.
+class of the last value other than `NULL` that the step shows (so
+`print.myclass()` for a printed `myclass` object), or when it produced
+an object the step uses: `fit <- fit_model(d)` in one step makes
+`summary(fit)` in a later step use `fit_model()` too, following
+assignments through the scenario. An object assigned anew no longer
+counts as made by what made its old value; one of which a part is
+assigned (`fit$note <- f()`) does, and by what made the part. A bullet
+"names" a function as `fn()`, `pkg::fn()`, `` `fn` ``, or, for names
+with a dot or an underscore, the bare name. A difference whose step has
+no such bullet gets `no_news = TRUE`, or `NA` when the candidate has no
+NEWS file that could be read. A large release can have dozens of bullets
+for a step, so each difference keeps at most three, those naming an
+element of its path first (`converged` for `fit$diagnostics$converged`),
+then those using a word that fits its kind (`plot` for `plot_changed`).
+This finds candidates only; whether a bullet covers the change is for
+the reader.
 
 The comparison reads the stored runs and takes their order and repeats
 from them. It stops when a version was prepared again after its runs
@@ -363,28 +399,28 @@ summary(cmp)
 #> 4               output_changed 1    1  0.000  0.000
 #> 5                 plot_changed 1    0  0.000  0.000
 #> 6                              0    0  0.000  0.000
-#> 7                              0    1  0.020  0.010
-#> 8                  value_moved 1    1  0.000  0.000
-#> 9  output_changed, value_moved 2    1  0.000  0.010
-#> 10                             0    1  0.005  0.005
-#> 11               field_removed 1    0  0.000  0.010
-#> 12                 field_added 1    0  0.010  0.005
-#> 13                   error_new 1    1  0.000  0.010
-#> 14                 error_fixed 1    0  0.010  0.000
-#> 15                 warning_new 1    0  0.000  0.000
-#> 16                warning_gone 1    0  0.000  0.010
-#> 17     condition_class_changed 1    0  0.000  0.000
-#> 18                      slower 1    0  0.000  0.265
-#> 19                      faster 1    0  0.265  0.000
-#> 20                    unstable 1    0  0.005  0.010
-#> 21                             0    0  0.015  0.010
-#> 22              output_changed 1    0  0.000  0.005
-#> 23                             0    0  0.010  0.000
-#> 24     condition_class_changed 1    0  0.000  0.000
-#> 25                 value_moved 1    0  0.010  0.000
-#> 26                             0    0  0.015  0.005
-#> 27                             0    1  0.000  0.000
-#> 28                             0    0  0.000  0.015
+#> 7                              0    1  0.010  0.010
+#> 8                  value_moved 1    1  0.035  0.030
+#> 9  output_changed, value_moved 2    1  0.010  0.015
+#> 10                             0    1  0.045  0.035
+#> 11               field_removed 1    0  0.015  0.010
+#> 12                 field_added 1    0  0.000  0.020
+#> 13                   error_new 1    1  0.020  0.050
+#> 14                 error_fixed 1    0  0.025  0.070
+#> 15                 warning_new 1    0  0.030  0.030
+#> 16                warning_gone 1    0  0.030  0.045
+#> 17     condition_class_changed 1    0  0.040  0.050
+#> 18                      slower 1    0  0.000  0.295
+#> 19                      faster 1    0  0.300  0.000
+#> 20                    unstable 1    0  0.005  0.040
+#> 21                             0    0  0.060  0.020
+#> 22              output_changed 1    0  0.015  0.045
+#> 23                             0    0  0.020  0.075
+#> 24     condition_class_changed 1    0  0.020  0.060
+#> 25                 value_moved 1    0  0.010  0.025
+#> 26                             0    0  0.010  0.055
+#> 27                             0    1  0.040  0.050
+#> 28                             0    0  0.015  0.035
 #> 29                             0    0     NA     NA
 #> 30                             0    0     NA     NA
 differences(cmp, kind = "value_moved")

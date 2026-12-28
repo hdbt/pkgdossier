@@ -73,7 +73,8 @@ file of rules; pass that file to <code><a href="compare_runs.html">compare_runs(
 
 
 <dt id="arg-path">path<a class="anchor" aria-label="anchor" href="#arg-path"></a></dt>
-<dd><p>The CSV file of rules; created if needed, appended to otherwise.</p></dd>
+<dd><p>The CSV file of rules; created if needed, appended to otherwise. Columns of
+your own in it are kept.</p></dd>
 
 
 <dt id="arg-reason">reason<a class="anchor" aria-label="anchor" href="#arg-reason"></a></dt>
@@ -93,9 +94,15 @@ further. Where that side does not say what changed, as for printed output or a w
 that is gone, <code>cand</code> is <code>&lt;diff&gt;</code> and the changed lines (the column <code>lines</code> of
 <code><a href="differences.html">differences()</a></code>, which <code>x</code> should keep), and the difference shows up again when any of
 them is another. In printed output, numeric values and fixed errors, numbers within the
-<code>tol</code> of <code><a href="compare_runs.html">compare_runs()</a></code> are the same here too, and a number that differs from run to
-run, as a time does, is <code>&lt;number&gt;</code>, which stands for any. The order of lines that come in
-another one in each run, as those of parallel workers do, is no part of a rule either.</p>
+<code>tol</code> of <code><a href="compare_runs.html">compare_runs()</a></code> are the same here too. A number that differs from run to run,
+as a time does, is <code>&lt;number&gt;</code>, which stands for any (also where the package itself prints
+<code>&lt;number&gt;</code>); so it is in the message of a new error or of a warning. The order of lines
+that come in another one in each run, as those of parallel workers do, is no part of a
+rule either.</p>
+<p>The rule for a slower or faster step holds its time under both versions, and accepts the
+step while the ratio of the two is about the same or nearer to 1. The step is shown again
+once the ratio is further from 1 by more than the factor <code>min_ratio</code> of <code><a href="compare_runs.html">compare_runs()</a></code>.
+(Times below 10 ms, less than the timer on Windows can tell from 0, count as 10 ms.)</p>
 <p>What is random can also be the same in both runs of a version by chance, as short times
 or the order of a few lines. It then counts as part of the change, when the rule is
 written as well as later, and the difference can show up again although nothing else has
@@ -112,14 +119,20 @@ its runs, one for a new error whatever the step prints before it, and one for a 
 what the step then draws, or assigns and does not print.</p>
 <p>Rules can also be written or widened by hand. An empty field or <code>*</code> matches anything,
 and <code>*</code> and <code>?</code> work as wildcards inside a field (<code>step = "fit_*"</code>), unless a difference
-has that very name, as one of <code>%*%</code> does. They do not work behind <code>&lt;diff&gt;</code>: to widen such
-a rule, replace the whole <code>cand</code>. For changed output, a <code>cand</code> without <code>&lt;diff&gt;</code> has to
-match each of the changed lines, and an empty one stands for lines that are gone. Where a
-number in them differs from run to run, a wildcard has to stand for the whole of it:
-<code>took * s</code>, not <code>took 0.* s</code>. The rule for a new error, or for a slower or faster step,
-has such a number as it was: put <code>*</code> in its place in the <code>cand</code> of <code>x</code> before the rule is
-written, or the next runs show the difference again. A row whose first five fields are
-all empty is no rule.</p>
+has that very name, as one of <code>%*%</code> does (delete the rule for such a name once its
+difference is gone, as it then stands for others). They do not work behind <code>&lt;diff&gt;</code>: to
+widen such a rule, replace the whole <code>cand</code>. For changed output, a <code>cand</code> without <code>&lt;diff&gt;</code>
+has to match each of the changed lines, and an empty one stands for lines that are gone. A
+row whose first five fields are all empty is no rule.</p>
+<p>Where a number differs from run to run, <code>&lt;number&gt;</code> or a wildcard has to stand for the whole
+of it: <code>took * s</code>, not <code>took 0.* s</code>. Which numbers do is not known where each version ran
+once (<code>order = "ab"</code> in <code><a href="dossier.html">dossier()</a></code>): put <code>&lt;number&gt;</code> in their place in the column <code>lines</code>
+of <code>x</code>, or in <code>cand</code> where <code>lines</code> is <code>NA</code>, before the rule is written. One <code>&lt;number&gt;</code> is a
+number with its sign, or a time of day with its seconds or its date: <code>0,12</code> is
+<code>&lt;number&gt;,&lt;number&gt;</code>, and <code>00:12</code> is <code>&lt;number&gt;:&lt;number&gt;</code>. In a rule written here, a hyphen
+or a point before the number and a point behind it are part of it too, as in <code>job&lt;number&gt;</code>
+for <code>job-4821</code>; by hand they can stay (<code>job-&lt;number&gt;</code>). Or put a text with <code>*</code> in the place
+of each such number into <code>cand</code>.</p>
 <p>The file is UTF-8 whatever the session's encoding, so that a rule written on one computer
 accepts the same text on another. A carriage return (progress bars print it) is written
 as <code>&lt;U+000D&gt;</code>, because <code><a href="https://rdrr.io/r/utils/read.table.html" class="external-link">read.csv()</a></code> reads it as a newline. Pass the path to

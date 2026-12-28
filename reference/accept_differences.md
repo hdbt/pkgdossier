@@ -29,6 +29,7 @@ accept_differences(x, path, reason = NA_character_)
 - path:
 
   The CSV file of rules; created if needed, appended to otherwise.
+  Columns of your own in it are kept.
 
 - reason:
 
@@ -51,10 +52,19 @@ which `x` should keep), and the difference shows up again when any of
 them is another. In printed output, numeric values and fixed errors,
 numbers within the `tol` of
 [`compare_runs()`](https://hdbt.github.io/pkgdossier/reference/compare_runs.md)
-are the same here too, and a number that differs from run to run, as a
-time does, is `<number>`, which stands for any. The order of lines that
-come in another one in each run, as those of parallel workers do, is no
-part of a rule either.
+are the same here too. A number that differs from run to run, as a time
+does, is `<number>`, which stands for any (also where the package itself
+prints `<number>`); so it is in the message of a new error or of a
+warning. The order of lines that come in another one in each run, as
+those of parallel workers do, is no part of a rule either.
+
+The rule for a slower or faster step holds its time under both versions,
+and accepts the step while the ratio of the two is about the same or
+nearer to 1. The step is shown again once the ratio is further from 1 by
+more than the factor `min_ratio` of
+[`compare_runs()`](https://hdbt.github.io/pkgdossier/reference/compare_runs.md).
+(Times below 10 ms, less than the timer on Windows can tell from 0,
+count as 10 ms.)
 
 What is random can also be the same in both runs of a version by chance,
 as short times or the order of a few lines. It then counts as part of
@@ -79,15 +89,25 @@ step then draws, or assigns and does not print.
 Rules can also be written or widened by hand. An empty field or `*`
 matches anything, and `*` and `?` work as wildcards inside a field
 (`step = "fit_*"`), unless a difference has that very name, as one of
-`%*%` does. They do not work behind `<diff>`: to widen such a rule,
-replace the whole `cand`. For changed output, a `cand` without `<diff>`
-has to match each of the changed lines, and an empty one stands for
-lines that are gone. Where a number in them differs from run to run, a
-wildcard has to stand for the whole of it: `took * s`, not `took 0.* s`.
-The rule for a new error, or for a slower or faster step, has such a
-number as it was: put `*` in its place in the `cand` of `x` before the
-rule is written, or the next runs show the difference again. A row whose
-first five fields are all empty is no rule.
+`%*%` does (delete the rule for such a name once its difference is gone,
+as it then stands for others). They do not work behind `<diff>`: to
+widen such a rule, replace the whole `cand`. For changed output, a
+`cand` without `<diff>` has to match each of the changed lines, and an
+empty one stands for lines that are gone. A row whose first five fields
+are all empty is no rule.
+
+Where a number differs from run to run, `<number>` or a wildcard has to
+stand for the whole of it: `took * s`, not `took 0.* s`. Which numbers
+do is not known where each version ran once (`order = "ab"` in
+[`dossier()`](https://hdbt.github.io/pkgdossier/reference/dossier.md)):
+put `<number>` in their place in the column `lines` of `x`, or in `cand`
+where `lines` is `NA`, before the rule is written. One `<number>` is a
+number with its sign, or a time of day with its seconds or its date:
+`0,12` is `<number>,<number>`, and `00:12` is `<number>:<number>`. In a
+rule written here, a hyphen or a point before the number and a point
+behind it are part of it too, as in `job<number>` for `job-4821`; by
+hand they can stay (`job-<number>`). Or put a text with `*` in the place
+of each such number into `cand`.
 
 The file is UTF-8 whatever the session's encoding, so that a rule
 written on one computer accepts the same text on another. A carriage

@@ -65,7 +65,9 @@ differences(
   (occurrences), `steps` (number of steps) and `where` (the first few
   `scenario/step`); `scenario`, `step` and `lines` are those of the
   first occurrence. A new field in a model object, found in every step
-  that holds such an object, is then one row.
+  that holds such an object, is then one row. Equal changes in several
+  columns of a table that a step shows, as in `est[age]` and `se[age]`,
+  stay one row each.
 
 ## Value
 

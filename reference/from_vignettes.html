@@ -8,7 +8,8 @@ the defaults the vignette sets with knitr::opts_chunk$set() or its output
 format) for plots. Chunks with eval = FALSE are listed as not run; an eval
 option that is an expression is evaluated in the vignette's environment when
 the chunk is reached. Every visible value is printed and its numbers
-collected, as is every object a chunk assigns at top level.
+collected, as are those of every object a chunk assigns at top level (see
+step()).
 from_examples(): the examples on the baseline's help pages, read from the
 man/ folder of its source tarball as R CMD check reads them
 (tools::Rd2ex()). Each help page with examples is a scenario (ex_&amp;lt;page&amp;gt;)
@@ -16,7 +17,8 @@ and each top-level expression a step. Code in \donttest{} is run, as
 R CMD check --as-cran runs it; code in \dontrun{} is not, and the scenario
 notes it. Examples run from the run's own folder.
 scenario_file(): an R file that creates scenarios with scenario() and
-step(). Every scenario the file creates is used, in the order created.
+step(). Every scenario the file creates is used, in the order created. The file
+is read as UTF-8, or else in the session's encoding.
 
 "><meta property="og:description" content="
 
@@ -27,7 +29,8 @@ the defaults the vignette sets with knitr::opts_chunk$set() or its output
 format) for plots. Chunks with eval = FALSE are listed as not run; an eval
 option that is an expression is evaluated in the vignette's environment when
 the chunk is reached. Every visible value is printed and its numbers
-collected, as is every object a chunk assigns at top level.
+collected, as are those of every object a chunk assigns at top level (see
+step()).
 from_examples(): the examples on the baseline's help pages, read from the
 man/ folder of its source tarball as R CMD check reads them
 (tools::Rd2ex()). Each help page with examples is a scenario (ex_&amp;lt;page&amp;gt;)
@@ -35,7 +38,8 @@ and each top-level expression a step. Code in \donttest{} is run, as
 R CMD check --as-cran runs it; code in \dontrun{} is not, and the scenario
 notes it. Examples run from the run's own folder.
 scenario_file(): an R file that creates scenarios with scenario() and
-step(). Every scenario the file creates is used, in the order created.
+step(). Every scenario the file creates is used, in the order created. The file
+is read as UTF-8, or else in the session's encoding.
 
 "><meta property="og:image" content="https://hdbt.github.io/pkgdossier/reference/figures/logo.png"><meta property="og:image:alt" content="pkgdossier logo"></head><body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
@@ -87,7 +91,8 @@ the defaults the vignette sets with <code>knitr::opts_chunk$set()</code> or its 
 format) for plots. Chunks with <code>eval = FALSE</code> are listed as not run; an <code>eval</code>
 option that is an expression is evaluated in the vignette's environment when
 the chunk is reached. Every visible value is printed and its numbers
-collected, as is every object a chunk assigns at top level.</p></li>
+collected, as are those of every object a chunk assigns at top level (see
+<code><a href="step.html">step()</a></code>).</p></li>
 <li><p><code>from_examples()</code>: the examples on the baseline's help pages, read from the
 <code>man/</code> folder of its source tarball as <code>R CMD check</code> reads them
 (<code><a href="https://rdrr.io/r/tools/Rd2HTML.html" class="external-link">tools::Rd2ex()</a></code>). Each help page with examples is a scenario (<code>ex_&lt;page&gt;</code>)
@@ -95,7 +100,8 @@ and each top-level expression a step. Code in <code>\donttest{}</code> is run, a
 <code>R CMD check --as-cran</code> runs it; code in <code>\dontrun{}</code> is not, and the scenario
 notes it. Examples run from the run's own folder.</p></li>
 <li><p><code>scenario_file()</code>: an R file that creates scenarios with <code><a href="step.html">scenario()</a></code> and
-<code><a href="step.html">step()</a></code>. Every scenario the file creates is used, in the order created.</p></li>
+<code><a href="step.html">step()</a></code>. Every scenario the file creates is used, in the order created. The file
+is read as UTF-8, or else in the session's encoding.</p></li>
 </ul></div>
 
     <div class="section level2">

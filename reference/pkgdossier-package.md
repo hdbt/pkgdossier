@@ -14,6 +14,8 @@ as JSON and rendered as a standalone HTML report.
 
 Useful links:
 
+- <https://hdbt.github.io/pkgdossier/>
+
 - <https://github.com/hdbt/pkgdossier>
 
 - Report bugs at <https://github.com/hdbt/pkgdossier/issues>

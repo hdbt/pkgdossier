@@ -130,8 +130,9 @@ own.</p></li>
 With <code>values = TRUE</code> the step also collects every number, short string, date and
 time inside its visible value, and inside any object it assigns at top level, keyed
 by path, plus the class, size and names of each object and the element names a
-user's code might read (<code>x$foo$bar</code>). "Values" in <code><a href="compare_runs.html">compare_runs()</a></code> says how they are
-compared.</p>
+user's code might read (<code>x$foo$bar</code>). An object of which it assigns a part
+(<code>d$fit &lt;- fit</code>) counts as well, but not one that only code inside <code>if</code>, a loop or
+another call assigns. "Values" in <code><a href="compare_runs.html">compare_runs()</a></code> says how they are compared.</p>
     </div>
 
     <div class="section level2">

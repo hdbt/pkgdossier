@@ -117,7 +117,9 @@ By default, a value or element difference whose path ends in a field of the
 package's installed DESCRIPTION (<code>Version</code>, <code>Packaged</code>, <code>Built</code>, ...) and whose two
 sides are that field in the two versions is left out and counted: an example
 that prints <code><a href="https://rdrr.io/r/utils/sessionInfo.html" class="external-link">sessionInfo()</a></code> or <code><a href="https://rdrr.io/r/utils/packageDescription.html" class="external-link">packageDescription()</a></code> shows them, and they
-differ between any two versions.</p></dd>
+differ between any two versions. So is the package's own version as
+<code><a href="https://rdrr.io/r/utils/packageDescription.html" class="external-link">packageVersion()</a></code> gives it, whatever its path. (Where a step prints them, the
+printed lines are changed output all the same.)</p></dd>
 
 </dl></div>
     <div class="section level2">
@@ -149,30 +151,50 @@ further. Numbers that differ by less than <code>tol</code> are counted,
 not listed: such differences come from optimisers and floating point, not from a
 change in method.</p>
 <p><strong>Values.</strong> In steps that collect values (see <code><a href="step.html">step()</a></code>), numbers are compared as
-numbers, and strings of up to 120 characters, factors, dates and times as text. Each
-object is compared by its class, its size (the length of a vector or list, the rows
-of a table, the dimensions of a matrix) and its names too, and <code>detail</code> says which
-changed: a result that got shorter is one <code>value_moved</code>, <code>length 5</code> to <code>length 3</code>,
-not one for each element it lost. Elements and rows are matched by name where they
-have names, so their order is not compared, and else by their place. The text of a
-vector or table that got longer or shorter is matched in order instead, so that an
-element put in at the start does not count as a change of every other: only text that
-was replaced is reported beside the new size, by its place in the baseline, and the
-report lists the elements only one version has. Not told apart are whole numbers stored
-as integers or as doubles, and strings of more than 120 characters. Time differences
-are compared by class and size only, since most say how long something took, and the
-time or date of the run itself (<code><a href="https://rdrr.io/r/base/Sys.time.html" class="external-link">Sys.time()</a></code>, <code><a href="https://rdrr.io/r/base/Sys.time.html" class="external-link">Sys.Date()</a></code>) is no difference.</p>
+numbers, and strings of up to 120 characters, factors, dates, months, times and package
+versions as text. Each object is compared by its class, its size (the length of a
+vector or list, the rows of a table, the dimensions of a matrix) and its names too,
+and <code>detail</code> says which changed: a result that got shorter is one <code>value_moved</code>,
+<code>length 5</code> to <code>length 3</code>, not one for each element it lost. A column of a table that
+has several values in each row is compared value by value as well: <code>x$m[b,sd]</code> is what
+the matrix <code>m</code> has in the row <code>b</code> and its own column <code>sd</code>, <code>x$d$v[b]</code> is in the column
+<code>v</code> of the table <code>d</code>, <code>x$l[[b]]</code> is an element of the list <code>l</code>, and <code>x$p@day[b]</code> is in
+the slot <code>day</code> of <code>p</code>, a column of an S4 class. What an S7 object that extends a vector,
+a list or a table has beside its properties is <code>x@.data</code>, and what such an S4 object has
+beside its slots is <code>x@.Data</code>.</p>
+<p>The values that a step shows are compared by the expressions that show them, so that
+one which only one version shows does not move the others. Where a step shows several,
+they are called <code>#1</code>, <code>#2</code> and so on (<code>#2$est[b]</code>). A single one is <code>(value)</code>, and what
+is in it is named without that (<code>est[b]</code>), unless the step assigns an object that has the
+name of one of its elements: then it is <code>#1</code> as well (<code>#1$est[b]</code>).</p>
+<p>Elements and rows are matched by name where they have names, so their order is not
+compared, and else by their place. The name of a row is its text in the first column of
+text or factors in which no text comes twice (<code>&lt;NA&gt;</code> for one that is missing), or in all
+such columns together; the row names count, and are compared, only where a table has none
+of these. The text of a vector or table that got longer or shorter is matched in order
+instead, so that an element put in at the start does not count as a change of every other:
+only text that was replaced is reported beside the new size, by its place in the baseline,
+and the report lists the elements only one version has.</p>
+<p>Whole numbers stored as integers or as doubles are the same, and so are strings of more
+than 120 characters. Time differences, most of which say how long something took, and
+complex and raw vectors are compared by class and size only. Of an object of the
+<code>skip_classes</code> of <code><a href="dossier.html">dossier()</a></code> only the class is compared, and the number of rows if it
+is a table. Attributes other than class, size and names are not compared. The report
+says what the <code>caps</code> of <code><a href="dossier.html">dossier()</a></code> left out. The time or date of the run itself
+(<code><a href="https://rdrr.io/r/base/Sys.time.html" class="external-link">Sys.time()</a></code>, <code><a href="https://rdrr.io/r/base/Sys.time.html" class="external-link">Sys.Date()</a></code>) is no difference.</p>
 <p><strong>Determinism.</strong> With <code>order = "abba"</code> each version ran twice, and its two runs of
 a step are first compared with each other, by the same rules. What differs between
 them comes from the step (unseeded randomness, a clock), not from the version, and is
 left out of the comparison of the versions: the numbers and short strings, the
-objects whose class, size or names differ, the element names, the warnings (also when only their numbers differ, as a convergence
-warning that names its gradient), the condition classes, the images whose drawing
-differs (when both versions draw as many images), the number of images, and the
-lines of the console output and of the printed value that differ. The step gets an
-<code>unstable</code> difference that says what was left out (<code>detail</code>), and the rest of the
-step is compared as usual; a step whose only difference is <code>unstable</code> has status
-<code>"unstable"</code>. When one run errors and the other does not, one run does not run the
+objects whose class, size or names differ, the element names, the warnings (also when
+only their numbers differ, as in a convergence warning that names its gradient), the
+condition classes, the images whose drawing differs (when both versions draw as many
+images), the number of images, and the lines of the console output and of the printed
+value that differ. The step gets an <code>unstable</code> difference that says what was left out
+(<code>detail</code>), and the rest of the step is compared as usual; a step whose only
+difference is <code>unstable</code> has status <code>"unstable"</code>. A warning whose numbers differ is
+still new, or gone, when both runs of one version give it and neither run of the other
+does. When one run errors and the other does not, one run does not run the
 step, or both error but in one R stopped in it, it timed out or pkgdossier could not
 capture it, nothing in the step is compared. With two runs per version, a number or
 short string counts as moved only when it moved between every run of the baseline
@@ -210,11 +232,12 @@ builds when installing it) is read from the sections written after the baseline'
 version. For each step, the bullets that name a function of the
 package the step uses are attached to the step and to each of its differences
 (column <code>news</code>). A function is "used" when its name appears in the step's code,
-when it is a method for the class of the step's last visible value (so
-<code>print.myclass()</code> for a printed <code>myclass</code> object), or when it produced an object
+when it is a method for the class of the last value other than <code>NULL</code> that the step
+shows (so <code>print.myclass()</code> for a printed <code>myclass</code> object), or when it produced an object
 the step uses: <code>fit &lt;- fit_model(d)</code> in one step makes <code>summary(fit)</code> in a later
 step use <code>fit_model()</code> too, following assignments through the scenario. An object
-assigned anew no longer counts as made by what made its old value. A bullet
+assigned anew no longer counts as made by what made its old value; one of which a part
+is assigned (<code>fit$note &lt;- f()</code>) does, and by what made the part. A bullet
 "names" a function as
 <code>fn()</code>, <code>pkg::fn()</code>, <code>`fn`</code>, or, for names with a dot or an underscore, the
 bare name. A difference whose step has no such bullet gets <code>no_news = TRUE</code>, or
@@ -337,28 +360,28 @@ timed by its captured runs under both versions, and is not labelled either.</p>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 4               output_changed 1    1  0.000  0.000</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 5                 plot_changed 1    0  0.000  0.000</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 6                              0    0  0.000  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 7                              0    1  0.020  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 8                  value_moved 1    1  0.000  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 9  output_changed, value_moved 2    1  0.000  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 10                             0    1  0.005  0.005</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 11               field_removed 1    0  0.000  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 12                 field_added 1    0  0.010  0.005</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 13                   error_new 1    1  0.000  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 14                 error_fixed 1    0  0.010  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 15                 warning_new 1    0  0.000  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 16                warning_gone 1    0  0.000  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 17     condition_class_changed 1    0  0.000  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 18                      slower 1    0  0.000  0.265</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 19                      faster 1    0  0.265  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 20                    unstable 1    0  0.005  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 21                             0    0  0.015  0.010</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 22              output_changed 1    0  0.000  0.005</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 23                             0    0  0.010  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 24     condition_class_changed 1    0  0.000  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 25                 value_moved 1    0  0.010  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 26                             0    0  0.015  0.005</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 27                             0    1  0.000  0.000</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 28                             0    0  0.000  0.015</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 7                              0    1  0.010  0.010</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 8                  value_moved 1    1  0.035  0.030</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 9  output_changed, value_moved 2    1  0.010  0.015</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 10                             0    1  0.045  0.035</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 11               field_removed 1    0  0.015  0.010</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 12                 field_added 1    0  0.000  0.020</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 13                   error_new 1    1  0.020  0.050</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 14                 error_fixed 1    0  0.025  0.070</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 15                 warning_new 1    0  0.030  0.030</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 16                warning_gone 1    0  0.030  0.045</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 17     condition_class_changed 1    0  0.040  0.050</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 18                      slower 1    0  0.000  0.295</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 19                      faster 1    0  0.300  0.000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 20                    unstable 1    0  0.005  0.040</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 21                             0    0  0.060  0.020</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 22              output_changed 1    0  0.015  0.045</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 23                             0    0  0.020  0.075</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 24     condition_class_changed 1    0  0.020  0.060</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 25                 value_moved 1    0  0.010  0.025</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 26                             0    0  0.010  0.055</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 27                             0    1  0.040  0.050</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 28                             0    0  0.015  0.035</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 29                             0    0     NA     NA</span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> 30                             0    0     NA     NA</span>
 <span class="r-in"><span><span class="fu"><a href="differences.html">differences</a></span><span class="op">(</span><span class="va">cmp</span>, kind <span class="op">=</span> <span class="st">"value_moved"</span><span class="op">)</span></span></span>

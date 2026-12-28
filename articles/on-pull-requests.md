@@ -145,9 +145,10 @@ severity 0 to 2; the others, such as changed output, are only counted
 there, and the report shows them. A rule has six columns. The first five
 are matched against a difference, and an empty field or `*` matches
 anything. (Only for changed output is an empty `cand` not the same as
-`*`: it stands for lines that are gone.) Write `*` also for the `...` at
-the end of a text that the comment has cut, and for a line break, which
-it shows as a blank:
+`*`: it stands for lines that are gone.) Write `*` also for a number
+that differs from run to run, such as a time, for the `...` at the end
+of a text that the comment has cut, and for a line break, which it shows
+as a blank:
 
 ``` r
 
