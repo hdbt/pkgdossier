@@ -51,11 +51,13 @@
 #'   it alone.
 #' @param width Console width (`options(width)`) in the child processes.
 #' @param dpi Resolution of the PNG plots.
-#' @param caps Size caps for collecting numbers, any of `max_depth` (nesting depth
-#'   for visible values, default 6), `assign_depth` (for assigned objects, 3),
-#'   `max_rows` (data-frame rows, 200), `max_length` (vector length, 200) and
-#'   `max_cells` (matrix cells, 400). What a cap skips is reported, and its class and
-#'   size are compared all the same.
+#' @param caps Caps for collecting values, any of `max_depth` (nesting depth
+#'   for visible values, default 6), `assign_depth` (for objects that a step assigns
+#'   and does not show, 3), `max_rows` (data-frame rows, 200), `max_length` (vector
+#'   length, 200) and `max_cells` (cells of a matrix that is no column of a table, 400).
+#'   The report says what a cap leaves out. The class and size of an object over one of
+#'   the last three, and the columns that a table has, are compared all the same; what is
+#'   nested deeper than the first two allow is not compared.
 #' @param skip_classes Classes whose objects are not walked when collecting numbers
 #'   and element names (heavy model fits, plots, environments); only their class, and
 #'   the number of rows of a table, are compared. See

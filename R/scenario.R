@@ -17,8 +17,9 @@
 #' With `values = TRUE` the step also collects every number, short string, date and
 #' time inside its visible value, and inside any object it assigns at top level, keyed
 #' by path, plus the class, size and names of each object and the element names a
-#' user's code might read (`x$foo$bar`). "Values" in [compare_runs()] says how they are
-#' compared.
+#' user's code might read (`x$foo$bar`). An object of which it assigns a part
+#' (`d$fit <- fit`) counts as well, but not one that only code inside `if`, a loop or
+#' another call assigns. "Values" in [compare_runs()] says how they are compared.
 #'
 #' @param id Identifier: unique within its scenario (steps) or the dossier
 #'   (scenarios).
@@ -110,7 +111,8 @@ print.pkgdossier_scenario <- function(x, ...) {
 #'   format) for plots. Chunks with `eval = FALSE` are listed as not run; an `eval`
 #'   option that is an expression is evaluated in the vignette's environment when
 #'   the chunk is reached. Every visible value is printed and its numbers
-#'   collected, as is every object a chunk assigns at top level.
+#'   collected, as are those of every object a chunk assigns at top level (see
+#'   [step()]).
 #' * `from_examples()`: the examples on the baseline's help pages, read from the
 #'   `man/` folder of its source tarball as `R CMD check` reads them
 #'   ([tools::Rd2ex()]). Each help page with examples is a scenario (`ex_<page>`)

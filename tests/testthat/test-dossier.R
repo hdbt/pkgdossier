@@ -260,6 +260,8 @@ test_that("the report and the JSON are written", {
   expect_match(txt, "udfixture 1.0.0", fixed = TRUE)
   expect_false(grepl("__PKG__|__BASE_VERSION__|__CAND_VERSION__", txt))
   expect_false(grepl("https?://", txt))  # opens offline: no fonts or scripts fetched
+  # (a step's chips count its own rows of the table of differences, and none of another step)
+  expect_match(txt, "rowsOf.get(`${sc.id}\\n${st.id}`) || []).filter(r => r.kind === kind && which(r))", fixed = TRUE)
 
   jf <- file.path(r$d$work, "dossier.json")
   write_dossier_json(r$cmp, jf)

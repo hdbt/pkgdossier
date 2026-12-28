@@ -13,7 +13,8 @@
 #'   `m2$summary$se`) are one change, with columns `n` (occurrences), `steps`
 #'   (number of steps) and `where` (the first few `scenario/step`); `scenario`, `step`
 #'   and `lines` are those of the first occurrence. A new field in a model object, found
-#'   in every step that holds such an object, is then one row.
+#'   in every step that holds such an object, is then one row. Equal changes in several
+#'   columns of a table that a step shows, as in `est[age]` and `se[age]`, stay one row each.
 #' @param no_news `TRUE` keeps only differences in steps that no NEWS bullet names
 #'   (see "NEWS candidates" in [compare_runs()]), which is all of them when the
 #'   candidate has no NEWS file that could be read; `FALSE` keeps only those with a
@@ -110,36 +111,55 @@ group_differences <- function(d) {
   if (!nrow(d)) return(cols)
   pattern <- change_pattern(d$kind, d$path)
   d[["lines"]] <- d[["lines"]] %||% rep(NA_character_, nrow(d))  # (a comparison of an earlier version has none)
-  key <- paste(d$kind, pattern, d$base, d$cand, sep = "\r")
-  groups <- split(seq_len(nrow(d)), factor(key, levels = unique(key)))
-  # unnamed: do.call() would take the keys as argument names, of 10,000 bytes at most
-  rows <- lapply(unname(groups), function(i) {
-    where <- unique(paste0(d$scenario[i], "/", d$step[i]))
-    news <- d$news[i][!is.na(d$news[i])]
+  change <- function() paste(d$kind, pattern, d$base, d$cand, sep = "\r")
+  # (`n[b]` is in the object `n`, or in the column `n` of a table that the step shows, which is another change
+  # than the same one in `n.obs[b]`: where one step has several such, each keeps its name, in every step that has
+  # it. A new class, size or name is that of a whole object: if several steps have it, a function gives it to all)
+  bare <- which(pattern != d$path & !grepl("[$@]|\\[\\[", d$path))
+  changed <- change()[bare]
+  in_step <- paste(d$scenario[bare], d$step[bare], changed, sep = "\r")
+  once <- changed[!duplicated(in_step)]
+  several <- in_step %in% in_step[duplicated(in_step)] &
+    (grepl("[", d$path[bare], fixed = TRUE) | !changed %in% once[duplicated(once)])
+  own <- paste(d$path[bare], changed, sep = "\r")
+  named <- bare[own %in% own[several]]
+  pattern[named] <- d$path[named]
+  key <- change()
+  # (all groups at once: there can be thousands) the first row of each group, and each row's group
+  i <- which(!duplicated(key))
+  group <- match(key, key[i])
+  count <- function(rows) tabulate(group[rows], length(i))
+  n <- count(seq_along(key))
+  # which rows are the first of their group with this value
+  first <- function(x) !duplicated(group + (length(i) + 1) * match(x, x))
+  place <- paste0(d$scenario, "/", d$step)
+  places <- unname(split(place[first(place)], group[first(place)]))
+  news <- which(!is.na(d$news))
+  out <- data.frame(
+    kind = d$kind[i], severity = d$severity[i],
     # the real path when every occurrence has it, the pattern (`*$...`) otherwise
-    path <- if (length(unique(d$path[i])) == 1L) d$path[i[1]] else pattern[i[1]]
+    path = ifelse(count(first(d$path)) == 1L, d$path[i], pattern[i]),
+    base = d$base[i], cand = d$cand[i], rel_change = d$rel_change[i],
     # a detail that differs between the occurrences says nothing about all of them
-    detail <- if (length(unique(d$detail[i])) == 1L) d$detail[i[1]] else NA_character_
-    data.frame(kind = d$kind[i[1]], severity = d$severity[i[1]], path = path,
-               base = d$base[i[1]], cand = d$cand[i[1]], rel_change = d$rel_change[i[1]],
-               detail = detail, lines = d$lines[i[1]], n = length(i), steps = length(where),
-               where = paste0(paste(utils::head(where, 3L), collapse = ", "),
-                              if (length(where) > 3L) sprintf(" and %d more", length(where) - 3L) else ""),
-               scenario = d$scenario[i[1]], step = d$step[i[1]], label = d$label[i[1]],
-               news = if (length(news)) news[1] else NA_character_,
-               no_news = if (all(is.na(d$no_news[i]))) NA else all(d$no_news[i] %in% TRUE),
-               accepted = all(d$accepted[i] %in% TRUE), stringsAsFactors = FALSE)
-  })
-  out <- do.call(rbind, rows)
+    detail = ifelse(count(first(d$detail)) == 1L, d$detail[i], NA_character_),
+    lines = d$lines[i], n = n, steps = lengths(places),
+    where = vapply(places, function(w) {
+      paste0(paste(utils::head(w, 3L), collapse = ", "), if (length(w) > 3L) sprintf(" and %d more", length(w) - 3L) else "")
+    }, ""),
+    scenario = d$scenario[i], step = d$step[i], label = d$label[i],
+    news = d$news[news[match(seq_along(i), group[news])]],
+    no_news = ifelse(count(!is.na(d$no_news)) > 0L, count(d$no_news %in% TRUE) == n, NA),
+    accepted = count(d$accepted %in% TRUE) == n, stringsAsFactors = FALSE)
   out <- out[order(out$severity, -out$n), , drop = FALSE]
   rownames(out) <- NULL
   out
 }
 
-# For changes inside objects, the path with the object's name replaced by `*`.
+# For changes inside objects, the path with the object's name replaced by `*`. (An element that is
+# gone or new and has no object before its name is of a value that the step shows.)
 change_pattern <- function(kind, path) {
-  inside <- kind %in% c("value_moved", "field_removed", "field_added") & !is.na(path) &
-    !startsWith(path, "(") & !startsWith(path, "#")
+  inside <- (kind == "value_moved" | kind %in% c("field_removed", "field_added") & grepl("[$@[]", path)) &
+    !is.na(path) & !startsWith(path, "(") & !startsWith(path, "#")
   ifelse(inside, sub("^[^$@[]+", "*", path), path)
 }
 

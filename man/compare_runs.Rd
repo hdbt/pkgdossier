@@ -50,7 +50,9 @@ By default, a value or element difference whose path ends in a field of the
 package's installed DESCRIPTION (\code{Version}, \code{Packaged}, \code{Built}, ...) and whose two
 sides are that field in the two versions is left out and counted: an example
 that prints \code{\link[=sessionInfo]{sessionInfo()}} or \code{\link[=packageDescription]{packageDescription()}} shows them, and they
-differ between any two versions.}
+differ between any two versions. So is the package's own version as
+\code{\link[=packageVersion]{packageVersion()}} gives it, whatever its path. (Where a step prints them, the
+printed lines are changed output all the same.)}
 }
 \value{
 An object of class \code{pkgdossier_comparison}, with methods for \code{\link[=print]{print()}},
@@ -114,31 +116,54 @@ not listed: such differences come from optimisers and floating point, not from a
 change in method.
 
 \strong{Values.} In steps that collect values (see \code{\link[=step]{step()}}), numbers are compared as
-numbers, and strings of up to 120 characters, factors, dates and times as text. Each
-object is compared by its class, its size (the length of a vector or list, the rows
-of a table, the dimensions of a matrix) and its names too, and \code{detail} says which
-changed: a result that got shorter is one \code{value_moved}, \verb{length 5} to \verb{length 3},
-not one for each element it lost. Elements and rows are matched by name where they
-have names, so their order is not compared, and else by their place. The text of a
-vector or table that got longer or shorter is matched in order instead, so that an
-element put in at the start does not count as a change of every other: only text that
-was replaced is reported beside the new size, by its place in the baseline, and the
-report lists the elements only one version has. Not told apart are whole numbers stored
-as integers or as doubles, and strings of more than 120 characters. Time differences
-are compared by class and size only, since most say how long something took, and the
-time or date of the run itself (\code{Sys.time()}, \code{Sys.Date()}) is no difference.
+numbers, and strings of up to 120 characters, factors, dates, months, times and package
+versions as text. Each object is compared by its class, its size (the length of a
+vector or list, the rows of a table, the dimensions of a matrix) and its names too,
+and \code{detail} says which changed: a result that got shorter is one \code{value_moved},
+\verb{length 5} to \verb{length 3}, not one for each element it lost. A column of a table that
+has several values in each row is compared value by value as well: \code{x$m[b,sd]} is what
+the matrix \code{m} has in the row \code{b} and its own column \code{sd}, \code{x$d$v[b]} is in the column
+\code{v} of the table \code{d}, \code{x$l[[b]]} is an element of the list \code{l}, and \code{x$p@day[b]} is in
+the slot \code{day} of \code{p}, a column of an S4 class. What an S7 object that extends a vector,
+a list or a table has beside its properties is \code{x@.data}, and what such an S4 object has
+beside its slots is \code{x@.Data}.
+
+The values that a step shows are compared by the expressions that show them, so that
+one which only one version shows does not move the others. Where a step shows several,
+they are called \verb{#1}, \verb{#2} and so on (\verb{#2$est[b]}). A single one is \code{(value)}, and what
+is in it is named without that (\code{est[b]}), unless the step assigns an object that has the
+name of one of its elements: then it is \verb{#1} as well (\verb{#1$est[b]}).
+
+Elements and rows are matched by name where they have names, so their order is not
+compared, and else by their place. The name of a row is its text in the first column of
+text or factors in which no text comes twice (\verb{<NA>} for one that is missing), or in all
+such columns together; the row names count, and are compared, only where a table has none
+of these. The text of a vector or table that got longer or shorter is matched in order
+instead, so that an element put in at the start does not count as a change of every other:
+only text that was replaced is reported beside the new size, by its place in the baseline,
+and the report lists the elements only one version has.
+
+Whole numbers stored as integers or as doubles are the same, and so are strings of more
+than 120 characters. Time differences, most of which say how long something took, and
+complex and raw vectors are compared by class and size only. Of an object of the
+\code{skip_classes} of \code{\link[=dossier]{dossier()}} only the class is compared, and the number of rows if it
+is a table. Attributes other than class, size and names are not compared. The report
+says what the \code{caps} of \code{\link[=dossier]{dossier()}} left out. The time or date of the run itself
+(\code{Sys.time()}, \code{Sys.Date()}) is no difference.
 
 \strong{Determinism.} With \code{order = "abba"} each version ran twice, and its two runs of
 a step are first compared with each other, by the same rules. What differs between
 them comes from the step (unseeded randomness, a clock), not from the version, and is
 left out of the comparison of the versions: the numbers and short strings, the
-objects whose class, size or names differ, the element names, the warnings (also when only their numbers differ, as a convergence
-warning that names its gradient), the condition classes, the images whose drawing
-differs (when both versions draw as many images), the number of images, and the
-lines of the console output and of the printed value that differ. The step gets an
-\code{unstable} difference that says what was left out (\code{detail}), and the rest of the
-step is compared as usual; a step whose only difference is \code{unstable} has status
-\code{"unstable"}. When one run errors and the other does not, one run does not run the
+objects whose class, size or names differ, the element names, the warnings (also when
+only their numbers differ, as in a convergence warning that names its gradient), the
+condition classes, the images whose drawing differs (when both versions draw as many
+images), the number of images, and the lines of the console output and of the printed
+value that differ. The step gets an \code{unstable} difference that says what was left out
+(\code{detail}), and the rest of the step is compared as usual; a step whose only
+difference is \code{unstable} has status \code{"unstable"}. A warning whose numbers differ is
+still new, or gone, when both runs of one version give it and neither run of the other
+does. When one run errors and the other does not, one run does not run the
 step, or both error but in one R stopped in it, it timed out or pkgdossier could not
 capture it, nothing in the step is compared. With two runs per version, a number or
 short string counts as moved only when it moved between every run of the baseline
@@ -179,11 +204,12 @@ builds when installing it) is read from the sections written after the baseline'
 version. For each step, the bullets that name a function of the
 package the step uses are attached to the step and to each of its differences
 (column \code{news}). A function is "used" when its name appears in the step's code,
-when it is a method for the class of the step's last visible value (so
-\code{print.myclass()} for a printed \code{myclass} object), or when it produced an object
+when it is a method for the class of the last value other than \code{NULL} that the step
+shows (so \code{print.myclass()} for a printed \code{myclass} object), or when it produced an object
 the step uses: \code{fit <- fit_model(d)} in one step makes \code{summary(fit)} in a later
 step use \code{fit_model()} too, following assignments through the scenario. An object
-assigned anew no longer counts as made by what made its old value. A bullet
+assigned anew no longer counts as made by what made its old value; one of which a part
+is assigned (\code{fit$note <- f()}) does, and by what made the part. A bullet
 "names" a function as
 \code{fn()}, \code{pkg::fn()}, \code{`fn`}, or, for names with a dot or an underscore, the
 bare name. A difference whose step has no such bullet gets \code{no_news = TRUE}, or

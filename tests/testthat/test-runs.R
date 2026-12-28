@@ -259,7 +259,7 @@ test_that("a step pkgdossier cannot capture is recorded with R's message", {
   skip_on_cran()
   d <- runs_dossier(c(
     "scenario('odd',",
-    "  step('obj', 'run', { registerS3method('[[', 'odd_obj', function(x, i) stop('subscript boom'), envir = globalenv())",
+    "  step('obj', 'run', { registerS3method('names', 'odd_obj', function(x) stop('subscript boom'), envir = globalenv())",
     "    x <- structure(list(a = 1), class = 'odd_obj') }, values = TRUE),",
     "  step('after', 'run', y <- 2, values = TRUE))"
   ))

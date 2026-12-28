@@ -99,6 +99,14 @@ test_that("a name assigned anew forgets what made its old value", {
   expect_setequal(tr("names(x) <- comb()")$functions, c("comb", "moved"))
   expect_setequal(tr("if (a) x <- comb()")$creators$x, c("moved", "comb"))
   expect_equal(tr("f <- function() x <- comb()")$creators$x, "moved")
+  # and what a part is made by is behind the object from then on, also what says which part it is
+  for (code in c("x$a <- comb()", "x[['a']]$b[2] <- comb()", "names(x)[1] <- comb()", "x@a <- comb()", "x[comb(), 1] <- 0",
+                 "for (i in 1:2) x[i] <- comb()", "k <- comb()\nx[k] <- 0", "x$a = comb()")) {
+    expect_setequal(tr(code)$creators$x, c("moved", "comb"))
+    expect_setequal(tr(paste0(code, "\nx$n <- 1"))$creators$x, c("moved", "comb"))
+  }
+  expect_equal(tr("y$a <- comb()")$creators$y, "comb")
+  expect_equal(tr("x$a <- 1")$creators$x, "moved")
 })
 
 test_that("api_diff labels every kind of signature change", {
@@ -140,8 +148,23 @@ test_that("each difference keeps the three bullets most about it", {
   expect_equal(r(b, "output_changed", "printed"), b[1:3])   # nothing specific: NEWS order
   expect_equal(r(b[2], "value_moved", "m$x"), b[2])          # one bullet
   expect_length(r(character(), "value_moved", "m$x"), 0L)
+  # a name of one or two letters is looked for as code only
+  se <- c("`fit()` is as slow se.", "`fit()` is faster.", "`fit()` gives `se` in other units.", "`fit()` has a `P` now.")
+  expect_equal(r(se, "value_moved", "x$se[a]")[1:2], se[c(3L, 1L)])
+  expect_equal(r(se, "value_moved", "x$p[1]")[1:2], se[c(4L, 1L)])
   # the object's own name is not a token: m$fit$coef ranks "coef", not "fit"
   expect_equal(r(c("`fit()` changed.", "coef now unnamed"), "value_moved", "fit$coef")[1], "coef now unnamed")
+})
+
+test_that("the name of an object that a step assigns is no reason for a bullet, that of a shown column is", {
+  bullets <- c("fit() is faster", "`estimate` is on the log scale", "the fit has no `old` any more")
+  first <- function(...) pkgdossier:::rank_news(bullets, ..., max = 1L)
+  expect_equal(first("value_moved", "estimate[age]", objects = character()), bullets[2])
+  expect_equal(first("value_moved", "estimate[age]", objects = "estimate"), bullets[1])
+  expect_equal(first("field_removed", "old", objects = "fit"), bullets[3])
+  expect_equal(first("value_moved", "fit$estimate[age]", objects = c("fit", "x")), bullets[2])
+  expect_equal(first("value_moved", "#2$estimate[age]", objects = "fit"), bullets[2])
+  expect_equal(first("error_new", NA, objects = "fit"), bullets[1])
 })
 
 test_that("inst/NEWS.Rd is read through the installed news database", {

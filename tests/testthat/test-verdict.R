@@ -49,21 +49,28 @@ comparison_of <- function(...) {
             class = "pkgdossier_comparison")
 }
 
-# The fixture's runs, copied, with a console line that only base_b's `meta` step
-# prints: the baseline's two runs of that step disagree, and the candidate's agree.
-meta_noise <- function() {
+# The fixture's dossier with a copy of its runs, where `edit` changes the record of the
+# `meta` step in some of the `runs`.
+meta_edited <- function(runs, edit) {
   r <- get_res()
   d <- r$d
-  d$work <- file.path(tempdir(), "ud-meta-noise")
-  unlink(d$work, recursive = TRUE)
+  d$work <- tempfile("ud-meta-")
   dir.create(d$work)
   file.copy(file.path(r$d$work, c("versions.rds", "runs")), d$work, recursive = TRUE)
-  f <- file.path(d$work, "runs", "base_b", "results.rds")
-  res <- readRDS(f)
-  res$scenarios$api$steps$meta$transcript <- c(res$scenarios$api$steps$meta$transcript,
-                                               "a line only this run prints")
-  saveRDS(res, f)
-  compare_runs(d)
+  for (f in file.path(d$work, "runs", runs, "results.rds")) {
+    res <- readRDS(f)
+    res$scenarios$api$steps$meta <- edit(res$scenarios$api$steps$meta)
+    saveRDS(res, f)
+  }
+  d
+}
+# With a console line that only base_b's step prints, the baseline's two runs of it disagree,
+# and the candidate's agree.
+meta_noise <- function() {
+  compare_runs(meta_edited("base_b", function(s) {
+    s$transcript <- c(s$transcript, "a line only this run prints")
+    s
+  }))
 }
 by_id <- function(items, id) items[[which(vapply(items, `[[`, "", "id") == id)]]
 
@@ -80,6 +87,33 @@ test_that("a grouped change keeps a detail only when all its occurrences have it
   expect_equal(g$n, 3L)
   expect_true(is.na(g$detail))
   expect_equal(pkgdossier:::group_differences(d[c(1, 3), ])$detail, "1 line(s) changed, 0 removed, 0 added")
+  # it is accepted when all of them are, and says how many steps it does not name
+  d <- rows(letters[1:5], NA_character_)
+  expect_equal(pkgdossier:::group_differences(d)$where, "s/a, s/b, s/c and 2 more")
+  expect_false(pkgdossier:::group_differences(transform(d, accepted = c(TRUE, TRUE, TRUE, TRUE, FALSE)))$accepted)
+  expect_true(pkgdossier:::group_differences(transform(d, accepted = TRUE))$accepted)
+  # of one severity, what occurs most comes first
+  expect_equal(pkgdossier:::group_differences(transform(d, cand = c("z", "y", "y", "y", "y")))$n, c(4L, 1L))
+})
+
+test_that("equal changes of two columns of a table that a step shows stay two", {
+  moved <- function(steps, paths) {
+    data.frame(scenario = "s", step = steps, label = steps, kind = "value_moved", severity = 2L, path = paths, base = "1",
+               cand = "2", rel_change = 1, detail = NA_character_, news = NA_character_, no_news = TRUE, accepted = FALSE)
+  }
+  grouped <- function(...) with(pkgdossier:::group_differences(moved(...)), paste(path, n, steps))
+  expect_equal(grouped("a", c("estimate[age]", "error[age]")), c("estimate[age] 1 1", "error[age] 1 1"))
+  # each of them in every step that has it
+  expect_equal(grouped(c("a", "a", "b", "b"), c("estimate[age]", "error[age]")), c("estimate[age] 2 2", "error[age] 2 2"))
+  expect_equal(grouped(c("a", "a", "b", "c"), c("estimate[age]", "error[age]", "estimate[age]", "z[age]")),
+               c("estimate[age] 2 2", "error[age] 1 1", "z[age] 1 1"))
+  # but not those of objects that several steps assign, nor what several objects of a step hold
+  expect_equal(grouped(c("a", "b"), c("m1[age]", "m2[age]")), "*[age] 2 2")
+  expect_equal(grouped("a", c("m1$estimate[age]", "m2$estimate[age]")), "*$estimate[age] 2 1")
+  # and what a function gives as another class is one change, if several steps assign two of its results
+  expect_equal(grouped("a", c("n", "n.obs")), c("n 1 1", "n.obs 1 1"))
+  expect_equal(grouped(c("a", "a", "b", "b"), c("m1", "m2", "m3", "m4")), "* 4 2")
+  expect_equal(grouped(c("a", "a", "b"), c("m1", "m2", "m1")), "* 3 2")
 })
 
 test_that("the verdict counts an unstable step as compared, unless nothing in it is compared", {
@@ -115,6 +149,28 @@ test_that("a step whose other differences are its package's own DESCRIPTION fiel
   expect_true(meta$own_metadata >= 1L)  # Version at least
   expect_equal(meta$kinds, "unstable")
   expect_equal(meta$status, "unstable")
+})
+
+test_that("an element that is gone is a field of DESCRIPTION if it holds what the field did", {
+  skip_if_installs()
+  # packageDescription() of the baseline has a field `Date` here, and so has another object of the step
+  d <- meta_edited(c("base_a", "base_b"), function(s) {
+    paths <- c("info$Date", "other$Date")
+    s$values <- rbind(s$values, data.frame(path = paths, value = NA_real_, text = c("2020-01-01", "III")))
+    s$struct <- c(s$struct, paths)
+    s
+  })
+  f <- file.path(d$work, "versions.rds")
+  vers <- readRDS(f)
+  desc <- readLines(file.path(vers$base$lib, d$pkg, "DESCRIPTION"))
+  vers$base$lib <- file.path(d$work, "lib")
+  dir.create(file.path(vers$base$lib, d$pkg), recursive = TRUE)
+  writeLines(c(desc, "Date: 2020-01-01"), file.path(vers$base$lib, d$pkg, "DESCRIPTION"))
+  saveRDS(vers, f)
+  cmp <- compare_runs(d)
+  meta <- differences(cmp)[differences(cmp)$step == "meta", ]
+  expect_equal(paste(meta$kind, meta$path), "field_removed other$Date")
+  expect_equal(cmp$meta$own_metadata, get_res()$cmp$meta$own_metadata + 1L)
 })
 
 test_that("a step not repeated under one version is timed by the captured runs of both", {

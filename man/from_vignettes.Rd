@@ -37,7 +37,8 @@ the defaults the vignette sets with \code{knitr::opts_chunk$set()} or its output
 format) for plots. Chunks with \code{eval = FALSE} are listed as not run; an \code{eval}
 option that is an expression is evaluated in the vignette's environment when
 the chunk is reached. Every visible value is printed and its numbers
-collected, as is every object a chunk assigns at top level.
+collected, as are those of every object a chunk assigns at top level (see
+\code{\link[=step]{step()}}).
 \item \code{from_examples()}: the examples on the baseline's help pages, read from the
 \verb{man/} folder of its source tarball as \verb{R CMD check} reads them
 (\code{\link[tools:Rd2ex]{tools::Rd2ex()}}). Each help page with examples is a scenario (\verb{ex_<page>})

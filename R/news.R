@@ -177,10 +177,11 @@ read_names <- function(e) {
   out
 }
 
-# The assignments to whole names in an expression, inner ones first (they run first):
-# also those in a call, as in `(fit <- glmer(...))` and `suppressWarnings(x <- f())`.
-# `certain` is FALSE for one in a branch or a loop. A function's body is left out: it
-# assigns elsewhere.
+# The assignments in an expression, inner ones first (they run first): also those in a
+# call, as in `(fit <- glmer(...))` and `suppressWarnings(x <- f())`. One to a part of an
+# object, as `x$a <- f()`, is one to the object, whose `value` is the whole assignment: it
+# reads what the object held. `certain` is FALSE for one in a branch or a loop. A
+# function's body is left out: it assigns elsewhere.
 assignments_in <- function(e, certain = TRUE) {
   if (!is.call(e)) return(list())
   fn <- as.character(e[[1]])[1]
@@ -191,7 +192,12 @@ assignments_in <- function(e, certain = TRUE) {
   for (i in seq_along(parts)) {
     if (!identical(parts[[i]], quote(expr = ))) out <- c(out, assignments_in(parts[[i]], inside))
   }
-  if (assigns_name(e)) out <- c(out, list(list(name = as.character(e[[2]]), value = e[[3]], certain = certain)))
+  if (length(parts) == 2L && fn %in% c("<-", "=", "<<-")) {
+    target <- parts[[1L]]
+    while (is.call(target) && length(target) > 1L) target <- target[[2L]]
+    value <- if (assigns_name(e)) parts[[2L]] else e
+    if (is.name(target)) out <- c(out, list(list(name = as.character(target), value = value, certain = certain)))
+  }
   out
 }
 
@@ -212,13 +218,15 @@ news_for_step <- function(bullets, fns) {
 }
 
 # The step's candidate bullets most likely to be about this difference, at most
-# `max`: those naming elements of its path (not the object's own name) first, then
-# those with a word that fits its kind, then the rest, in NEWS order.
-rank_news <- function(bullets, kind, path, max = 3L) {
+# `max`: those naming elements of its path (not the name of one of the `objects` that
+# the step assigns) first, then those with a word that fits its kind, then the rest, in
+# NEWS order. (An element whose name has one or two letters has to be there as code,
+# `se`, as it can be a word of any text.)
+rank_news <- function(bullets, kind, path, objects = sub("[$@[].*$", "", path), max = 3L) {
   if (!length(bullets)) return(character())
   tokens <- unlist(strsplit(if (is.na(path)) "" else path, "[$@\\[\\](),#*/ ]+", perl = TRUE))
-  if (kind %in% c("value_moved", "field_removed", "field_added")) tokens <- tokens[-1L]
-  tokens <- unique(tolower(tokens[nchar(tokens) >= 3L & !grepl("^[0-9.]+$", tokens)]))
+  if (sub("[$@[].*$", "", path) %in% objects) tokens <- tokens[-1L]
+  tokens <- unique(tolower(tokens[nzchar(tokens) & !grepl("^[0-9.]+$", tokens)]))
   words <- switch(kind,
     plot_changed = c("plot", "figure", "axis", "legend", "colour", "color", "title", "subtitle", "theme", "label"),
     output_changed = c("print", "output", "summary", "format", "show"),
@@ -229,8 +237,9 @@ rank_news <- function(bullets, kind, path, max = 3L) {
     character())
   hits <- function(w) {
     if (!length(w)) return(integer(length(bullets)))
-    rowSums(matrix(vapply(w, function(t) grepl(paste0("\\b", gsub("([][{}()+*^$|\\\\.?])", "\\\\\\1", t), "\\b"),
-                                        bullets, ignore.case = TRUE, perl = TRUE), logical(length(bullets))),
+    end <- ifelse(nchar(w) < 3L, "`", "\\b")
+    w <- paste0(end, gsub("([][{}()+*^$|\\\\.?])", "\\\\\\1", w), end)
+    rowSums(matrix(vapply(w, grepl, logical(length(bullets)), bullets, ignore.case = TRUE, perl = TRUE),
                    nrow = length(bullets)))
   }
   score <- 2L * hits(tokens) + (hits(words) > 0)

@@ -43,16 +43,17 @@
 
 * The rules in an existing file are read more strictly as well: one for output has to
   match each changed line, so differences whose rule said too little are shown once more.
-  So are unstable steps that were accepted while a run of either version failed and, with
-  `tol` below 1e-6, moved numbers. Some old rules do not say what was read, and still
-  accept too much: one with an empty `cand` accepts any lines of output that are gone, or
-  any text in place of one that became empty; one with an empty `path`, as a column
-  without a name gave it, accepts any column; one for a warning that is gone or an error
-  that is fixed holds `*` and accepts any; one for the changed class of a warning or an
-  error accepts the same change of another; and one for a text with a `*` or `?` in it
-  takes that for a wildcard. Delete them and accept their differences again. Files with
-  new rules need this version wherever they are used, as an earlier one does not know the
-  small diffs.
+  So are unstable steps that were accepted while a run of either version failed, new
+  errors where a rule by hand has a wildcard for only a part of a number that differs from
+  run to run (`0.* s`: write `* s`) and, with `tol` below 1e-6, moved numbers. Some old
+  rules do not say what was read, and still accept too much: one with an empty `cand`
+  accepts any lines of output that are gone, or any text in place of one that became
+  empty; one with an empty `path`, as a column without a name gave it, accepts any column;
+  one for a warning that is gone or an error that is fixed holds `*` and accepts any; one
+  for the changed class of a warning or an error accepts the same change of another; and
+  one for a text with a `*` or `?` in it takes that for a wildcard. Delete them and accept
+  their differences again. Files with new rules need this version wherever they are used,
+  as an earlier one does not know the small diffs.
 
 * `check_differences(no_news = TRUE)`, the check of the GitHub Actions workflow
   template, no longer passes when the candidate has no NEWS file that could be read.
@@ -107,15 +108,16 @@
   an error whose message R marks as "bytes", or a name of an element, a column or a row,
   or a class, that is not valid UTF-8. Nor does a data frame with a column named `NA`, as
   a cross table that counts missing values has one. Of two columns of a data frame with
-  the same name, each is compared; the first was read twice. So is a data frame with a text
-  column that has no name, of which nothing was compared, or one with the name `sep`, which
-  could fail the step.
+  the same name, each is compared; the first was read twice. A text column that has no name
+  names the rows, which were all called `NA`, like any other, and one with the name `sep`
+  no longer fails the step.
 
 * A step that assigns a name anew is no longer matched to the NEWS bullets of the
-  functions that made the name's old value: after `x <- f()`, the step `x <- g()` was
-  said to use `f()` as well, so a bullet about `f()` cleared `no_news` for a new error
-  in `g()`, and the check above passed. Assignments inside a call, as in
-  `suppressWarnings(x <- g())`, are followed too.
+  functions that made the name's old value: after `x <- f()`, the step `x <- g()` was said
+  to use `f()` as well, so a bullet about `f()` cleared `no_news` for a new error in
+  `g()`, and the check above passed. Assignments inside a call, as in
+  `suppressWarnings(x <- g())`, are followed too, and so are those to a part of an object:
+  after `x$fit <- f()`, a step that uses `x` uses `f()`.
 
 * Steps that collect values now find changes they used to miss unless the value was
   also printed. `value_moved` reports an object whose class, size or names changed (a
@@ -134,6 +136,89 @@
   The runner changed, so the first `run_scenarios()` after upgrading makes every run
   again.
 
+* The columns of a table that have several values in a row are compared value by value. Of a
+  matrix, as `aggregate()` can make one, or a survival object only the first column was, and
+  of a list (nested tables, the geometry of sf), a data frame or a date-time of the class
+  `POSIXlt` nothing was, and nothing said so. Of a column of an S4 class, such as a period of
+  lubridate, each slot is compared; before, only the numbers it can be converted to were (the
+  seconds of a period), and nothing of one that is no vector. Values in a matrix column and
+  in an S4 column are called `x$m[a,1]` and `x$p@day[a]` now, no longer `x$m[a]` and
+  `x$p[a]`, and a column without a name is `x$(no name)`: accept differences in them again.
+
+* Some values that no difference was reported for are compared now, in tables and
+  elsewhere: package versions, records of vctrs and wk, vectors of vctrs that have no
+  conversion to text, what an S7 object that extends a vector, a list or a table has beside
+  its properties, the properties of one that extends a function, and a property that is
+  `NULL` in one version. Months and quarters of zoo, clock times of data.table and matrices
+  of dates are compared as text, as dates are. Months, quarters and dates in a matrix were
+  not compared, and a clock time was the same as one a second later within `tol`.
+
+* An S4 object that extends a data frame, a list or a vector is compared by the names of
+  its rows and elements (`x@.Data$n[b]`). They were matched by their places, so that
+  another order was a difference, and another name was none. What an object holds that
+  extends another class of S3, as a date, is compared as well, and so are the slots of one
+  that extends a function.
+
+* The rows of a table are matched by their text also where one text is missing, as in a
+  count of a column that has missing values. They were matched by their places, so that
+  another order of the rows was a difference in each of them.
+
+* A step that assigns a part of an object, as `d$fit <- fit` and `names(d) <- new` do, has
+  the object compared, as one that assigns the whole of it has.
+
+* What has the path of a file for its name, as `sapply()` calls what it has read from
+  files, is compared also where the file is in the package's library or in a temporary
+  folder, which have other paths under the other version. It was said to be removed and
+  added, or was not compared. So is a path of more than 120 characters that has fewer
+  without the folder. The second temporary file that gives an object its names is
+  `<tempfile>#2` in them. A day in such a file's name (`report_20240101_1a2b3c4d.csv`) no
+  longer makes the step unstable.
+
+* Thousands of differences, as nested tables can have, are compared, printed and checked
+  against accepted ones several times as fast.
+
+* A column that a table gained or lost is reported for every table that is compared: also
+  for one in a list whose elements have no names, or further down than three levels, and
+  also when another column has the same name, or none has one. `print()` and the summaries
+  name the columns that a table a step shows has lost or gained, or in which the same number
+  changed, where they gave `*` for several. The NEWS bullets that name such a column come
+  first among those of the difference, as they do for an object that the step assigns.
+
+* The values that a step shows are compared by the expressions that show them. They were
+  compared by their order, so that those after a `NULL`, or after a value that a function
+  now returns invisibly, were compared with the wrong ones, and all their elements were
+  said to be removed and added. So were those of a value that equals an object which the
+  step assigns, in one version only. A rule for such a value (`#2`, say, in `path`) can fit
+  another one now: accept its difference again.
+
+* A step whose value is an argument without a default, such as `quote(expr = )` or
+  `formals(f)$x`, is recorded like any other. So is one whose value is the definition of an
+  S4 class (`getClass()`), or an S4 object from a file whose class has got more slots since,
+  and one that stops in a function that calls itself without end. They were reported as
+  steps that pkgdossier could not capture, and the last not at all with an evaluate older
+  than 1.0.0, which `deps_snapshot()` can install.
+
+* What is nested deeper than values are compared (six levels in a value that is shown,
+  three in one that is only assigned) is counted where the report names the values that
+  were not compared, as those over a size cap are.
+
+* An object that is of a class in `skip_classes`, or an environment, in one version only,
+  such as a data frame that became a data.table, is reported with its class. Its elements,
+  which are not read, were said to be removed or added.
+
+* The fields of the package's own DESCRIPTION are left out (`keep_metadata = FALSE`) also
+  where `packageDescription()` is the only value that a step shows. (The lines that it
+  prints are changed output all the same.) An element or a column that is gone or new and
+  has no more than the name of such a field, as `Date`, is no longer left out with them.
+
+* The report counts for each step and scenario what the table of differences has. It
+  counted moved numbers, removed elements and changed output also in steps that fail or
+  whose runs do not end alike, which are not compared, and no text, class, size or name
+  that changed, which have counts of their own now. A step that shows the package's own
+  DESCRIPTION fields, which are not counted, says so. Two numbers that differ are shown
+  with as many digits as it takes to tell them apart, and whole numbers with all their
+  digits (123456 was 123460).
+
 * Files of a package that are not UTF-8 are read in the encoding that its DESCRIPTION
   declares, or else as Windows-1252. A NEWS file in Latin-1 stopped `compare_runs()`, R
   code in Latin-1 stopped `prepare_versions()` when `base_tag` was given, and the examples
@@ -150,6 +235,9 @@
 
 * `prepare_versions()` with a `base_tag` no longer stops for a package with a folder
   `R/unix` or `R/windows`.
+
+* The package's own version, as `packageVersion()` gives it, is left out and counted like
+  the other fields of its DESCRIPTION (see `keep_metadata` in `?compare_runs`).
 
 * The library folder a version is installed in, as `system.file()` shows it, is written
   `<library>` in what a step prints or returns. Each version has its own, so a step that

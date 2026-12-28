@@ -21,6 +21,7 @@ run_version <- function(a) {
   plotdir <- file.path(a$out, "plots")
   unlink(plotdir, recursive = TRUE)
   dir.create(plotdir, recursive = TRUE, showWarnings = FALSE)
+  a$folders <- folder_spellings(a)
 
   desc <- utils::packageDescription(a$pkg, lib.loc = lib)
   results <- list(
@@ -250,6 +251,36 @@ dep_versions <- function(desc) {
   stats::setNames(v, pk[!base])
 }
 
+# How many expressions the code has that evaluate hands to the source handler. The library
+# of a snapshot can have an evaluate older than the one pkgdossier needs: before 1.0.0, it
+# gives the text of the code with the first of them only, or with none.
+n_expressions <- function(code, exprs = NULL) {
+  if (is.expression(exprs)) return(length(exprs))
+  tryCatch(length(parse(text = code, keep.source = FALSE)), error = function(e) 1L)
+}
+
+# What R says of a function that calls itself without end, in the letters that are ASCII: R has the first two
+# ready from its start, in the language of the process and, on Windows, not in UTF-8.
+ascii_only <- function(x) gsub("<[0-9a-f]{2}>", "", iconv(x, "UTF-8", "ASCII", sub = "byte"))
+overflow_texts <- ascii_only(c(
+  gettext("evaluation nested too deeply: infinite recursion / options(expressions=)?", domain = "R"),
+  gettext("node stack overflow", domain = "R"), "C stack usage"))
+overflow_texts <- overflow_texts[grepl("[a-z]{4}", overflow_texts)]
+
+# R's last error message, if it is one of these, or else "".
+overflow_message <- function() {
+  last <- sub("\n$", "", sub("^[^:]*: ", "", utf8_safe(geterrmessage())))
+  if (any(startsWith(ascii_only(last), overflow_texts))) last else ""
+}
+
+# Such an error as a list of one, if evaluate() has caught it and says nothing of it in its result `res`,
+# as versions before 1.0.0 do. (R runs no calling handlers for it, by which they know of all others. A
+# step that has one caught by its own try() looks the same.)
+silent_overflow <- function(res, version = utils::packageVersion("evaluate")) {
+  e <- structure(list(message = overflow_message(), call = NULL), class = c("stackOverflowError", "error", "condition"))
+  if (nzchar(e$message) && version < "1.0.0" && !any(vapply(res, inherits, NA, "error"))) list(e)
+}
+
 # Run one step as a console user meets it: each top-level expression in turn, visible
 # values printed, output and messages in one transcript, warnings listed separately
 # (R prints them after the call), the first error stops the step. Plots go straight to
@@ -261,25 +292,37 @@ capture_step <- function(st, env, plotdir, stem, a) {
   grDevices::dev.control(displaylist = "enable")
   on.exit(if (dev %in% grDevices::dev.list()) grDevices::dev.off(dev), add = TRUE)
   vals <- list()
+  at <- integer()  # the number of the expression that shows each of them
+  given <- before <- 0L  # that of the last one with a value, and how many come before the next line
   printed <- character()
   timing_shown <- FALSE
-  handler <- evaluate::new_output_handler(value = function(x, visible) {
+  handler <- evaluate::new_output_handler(source = function(src, expr) {
+    # (when one of several on a line stops, those after it have no value)
+    given <<- before
+    before <<- before + n_expressions(src$src, if (!missing(expr)) expr)
+    src
+  }, value = function(x, visible) {
+    given <<- given + 1L
     if (!visible) return(invisible())
     # system.time() results differ in every run; the runner times steps itself
     if (inherits(x, "proc_time")) {
       timing_shown <<- TRUE
       return(invisible())
     }
-    vals[[length(vals) + 1L]] <<- x
+    vals[length(vals) + 1L] <<- list(x)  # (as a list, so that NULL is kept too)
+    at <<- c(at, given)
     printed <<- c(printed, utils::capture.output(if (isS4(x)) methods::show(x) else print(x)))
     invisible()
   })
   # a chunk with error = TRUE goes on after an error, as knitr runs it, and shows it
   expect <- isTRUE(st$expect_error)
+  if (nzchar(overflow_message())) try(stop("", call. = FALSE), silent = TRUE)  # that of an earlier step
   t0 <- proc.time()
-  res <- evaluate::evaluate(st$code, envir = env, new_device = FALSE, stop_on_error = if (expect) 0L else 1L,
-                            output_handler = handler)
+  # (evaluate() itself stops at a function that calls itself without end)
+  res <- tryCatch(evaluate::evaluate(st$code, envir = env, new_device = FALSE, stop_on_error = if (expect) 0L else 1L,
+                                     output_handler = handler), stackOverflowError = function(e) list(e))
   dt <- proc.time() - t0
+  res <- c(res, silent_overflow(res))
   # Some png devices write a blank file even when nothing is drawn; an empty display
   # list on the step's device means no plot.
   drawn <- FALSE
@@ -316,6 +359,8 @@ capture_step <- function(st, env, plotdir, stem, a) {
     }
   }
 
+  a$folders <- a$folders %||% folder_spellings(a)
+  nulls <- vapply(vals, is.null, NA)
   rec <- list(transcript = transcript, printed = printed,
               warnings = vapply(warnings, `[[`, "", "message"),
               warning_classes = lapply(warnings, `[[`, "class"),
@@ -324,7 +369,8 @@ capture_step <- function(st, env, plotdir, stem, a) {
               shown_error_classes = lapply(shown, `[[`, "class"),
               elapsed = dt[["elapsed"]], cpu = dt[["user.self"]] + dt[["sys.self"]],
               n_values = length(vals), timing_shown = timing_shown,
-              class = if (length(vals)) utf8_safe(class(vals[[length(vals)]])) else NULL)
+              # (no function of the package prints a NULL)
+              class = if (!all(nulls)) utf8_safe(class(vals[[max(which(!nulls))]])))
   files <- basename(stem_files[file.exists(stem_files)])
   rec$files <- files
   rec$plot_md5 <- unname(tools::md5sum(file.path(plotdir, files)))
@@ -334,31 +380,34 @@ capture_step <- function(st, env, plotdir, stem, a) {
     shapes <- list()
     struct <- character()
     capped <- character()
+    read <- function(x, root, max_depth) {
+      f <- flatten_values(x, root, max_depth, a)
+      flat[[length(flat) + 1L]] <<- f$values
+      shapes[[length(shapes) + 1L]] <<- f$shapes
+      capped <<- c(capped, f$capped)
+      struct <<- c(struct, struct_paths(x, root, a$skip_classes))
+    }
     assigned <- assigned_names(st$code)
     assigned <- assigned[vapply(assigned, exists, logical(1), envir = env, inherits = FALSE)]
-    for (nm in assigned) {
-      obj <- get(nm, envir = env, inherits = FALSE)
-      f <- flatten_values(obj, nm, a$assign_depth, a)
-      flat[[length(flat) + 1L]] <- f$values
-      shapes[[length(shapes) + 1L]] <- f$shapes
-      capped <- c(capped, f$capped)
-      struct <- c(struct, struct_paths(obj, nm, a$skip_classes))
+    # (an object can be an argument without a default, as formals() gives it. R stops at a variable
+    # that holds one, as does get(), so objects are only passed on, out of a list)
+    held <- mget(assigned, envir = env)
+    same <- lapply(seq_along(vals), function(k) {
+      which(vapply(seq_along(held), function(i) identical(vals[[k]], held[[i]]), NA))
+    })
+    # (one that is shown as well is read as deeply as what is shown)
+    for (i in seq_along(held)) {
+      read(held[[i]], assigned[i], if (i %in% unlist(same)) max(a$max_depth, a$assign_depth) else a$assign_depth)
     }
-    for (k in seq_along(vals)) {
-      x <- vals[[k]]
-      if (any(vapply(assigned, function(nm) identical(x, get(nm, envir = env)), logical(1)))) next
-      root <- if (length(vals) > 1L) paste0("#", k) else ""
-      f <- flatten_values(x, root, a$max_depth, a)
-      flat[[length(flat) + 1L]] <- f$values
-      shapes[[length(shapes) + 1L]] <- f$shapes
-      capped <- c(capped, f$capped)
-      struct <- c(struct, struct_paths(x, root, a$skip_classes))
-    }
+    # A shown value is called by the number of its expression, which is the same under both versions, also
+    # where one of them hides what the other shows. compare_step() leaves out one that is an assigned object
+    # (`same_as`) under both, and gives the others the names that are reported.
+    for (k in seq_along(vals)) read(vals[[k]], paste0("#", at[k]), a$max_depth)
+    rec$shown <- list(at = at, null = nulls, same_as = lapply(same, function(i) assigned[i]))
     rec$values <- if (length(flat)) do.call(rbind, flat) else empty_values()
-    rec$values$path <- number_duplicates(rec$values$path)
     rec$shapes <- join_shapes(shapes)
-    rec$struct <- unique(struct)
-    rec$capped <- unique(capped)
+    rec$struct <- struct
+    rec$capped <- capped
   }
   # paths and memory addresses differ from run to run; a step that shows one would
   # be unstable
@@ -366,14 +415,77 @@ capture_step <- function(st, env, plotdir, stem, a) {
   # print() pads strings to the longest, whose length a masked path no longer shows:
   # trailing spaces on a console line carry nothing a reader sees
   for (f in c("transcript", "printed")) rec[[f]] <- sub("[ \t]+$", "", rec[[f]])
-  if (!is.null(rec$values)) rec$values$text <- mask_volatile(rec$values$text, a)
-  named <- which(lengths(rec$shapes$keys) > 0L)
-  if (length(named)) {
-    # (masked in one call: a step can hold thousands of objects)
-    keys <- rec$shapes$keys[named]
-    of <- rep(seq_along(keys), lengths(keys))
-    rec$shapes$keys[named] <- unname(split(mask_volatile(unlist(keys), a), of))
+  if (is.null(rec$values)) return(rec)
+  rec$values$text <- mask_volatile(rec$values$text, a)
+  mask_names(rec, a)
+}
+
+# The names in a step's record without what differs from run to run: a name can hold a path, too, as sapply()
+# gives what it has read from files the names of the files. The second temporary file by which an object names
+# its elements is `<tempfile>#2` in all of them, and so on. Files are counted for each object, and apart by their
+# endings, so that a name which one object gains or loses changes none in another.
+mask_names <- function(rec, a) {
+  folders <- function(x) {
+    k <- grep("[/\\\\]", x)
+    if (length(k)) x[k] <- mask_folders(x[k], a)
+    x
   }
+  paths <- folders(rec$shapes$path)
+  # the object whose names the rows have in a path: those of a column are its table's
+  owner <- paths
+  for (i in which(!is.na(rec$shapes$table))) owner[i] <- owner[rec$shapes$table[i]]
+  # where in the names a file is that has `before` and `after` around it
+  place_of <- function(before, after) {
+    at <- regexpr("[$@\\[][^$@\\[]*$", before, perl = TRUE)
+    object <- sub("\\[$", "", substr(before, 1L, at - 1L))
+    k <- match(object, paths)
+    # (one name of several, as `a|<file>` of a row, and `a,<file>` of a cell, of which the second is a column's)
+    within <- sub("^.*,", ",", sub("^.*[|]", "", substring(before, pmax(at, 0L) + 1L)))
+    row <- !is.na(k) & substr(before, at, at) == "[" & !startsWith(within, ",")
+    object[row] <- owner[k[row]]
+    ending <- sub("[^A-Za-z0-9._-].*", "", after)
+    paste(object, substr(before, at, at), within, ending, sep = "\r")
+  }
+  volatile <- paste(volatile_names, collapse = "|")
+  is_volatile <- function(x) grep("[/\\\\]|0x|file[0-9a-f]{8}", x, perl = TRUE)
+  seen <- places <- character()
+  masked <- function(x) {
+    x <- raw <- folders(x)
+    left <- is_volatile(x)
+    # (one after the other, of all names at once: regmatches() takes long with thousands of them)
+    while (length(left)) {
+      at <- regexpr(volatile, x[left], perl = TRUE)
+      hit <- which(at > 0L)
+      left <- left[hit]
+      end <- at[hit] + attr(at, "match.length")[hit]
+      found <- substr(x[left], at[hit], end - 1L)
+      after <- substring(x[left], end)
+      place <- place_of(substr(raw[left], 1L, nchar(raw[left]) - nchar(after) - nchar(found)), after)
+      id <- paste(place, found, sep = "\r")
+      new <- !duplicated(id) & !id %in% seen
+      seen <<- c(seen, id[new])
+      places <<- c(places, place[new])
+      n <- match(places, places)
+      n <- stats::ave(n, n, FUN = seq_along)[match(id, seen)]
+      x[left] <- paste0(substr(x[left], 1L, at[hit] - 1L), names(volatile_names)[2L - grepl("^0x[0-9a-fA-F]+$", found)],
+                        ifelse(n > 1L, paste0("#", n), ""), after)
+    }
+    x
+  }
+  # (first the names that the objects have, which are all of them and in their order: a path can lack some)
+  keys <- unlist(rec$shapes$keys)
+  of <- rep(seq_along(paths), lengths(rec$shapes$keys))
+  k <- is_volatile(keys)
+  if (length(k)) {
+    sep <- ifelse(is.na(rec$shapes$sep[of[k]]), ifelse(startsWith(keys[k], "["), "", "["), rec$shapes$sep[of[k]])
+    whole <- masked(paste0(paths[of[k]], sep, folders(keys[k])))
+    keys[k] <- substring(whole, nchar(masked(paths[of[k]])) + nchar(sep) + 1L)
+    named <- unique(of[k])
+    rec$shapes$keys[named] <- lapply(unname(split(keys, of)[as.character(named)]), number_duplicates)
+  }
+  rec$shapes$path <- number_duplicates(masked(paths))
+  rec$values$path <- number_duplicates(masked(rec$values$path))
+  for (f in c("struct", "capped")) rec[[f]] <- unique(masked(rec[[f]]))
   rec
 }
 
@@ -387,7 +499,8 @@ capture_step <- function(st, env, plotdir, stem, a) {
 # <library> (each version has its own, so system.file() would differ between them), in
 # every spelling a path can take in output (as given, normalized, with backslashes,
 # with the doubled backslashes print() shows); a file name in the temporary folder with
-# a run of hex digits, as tempfile() makes, becomes <tempfile>, keeping its extension,
+# a run of hex digits, as tempfile() makes, also behind a number (`report_20240101_1a2b3c4d.csv`), becomes
+# <tempfile>, keeping its extension,
 # as does a bare name of tempfile()'s default form (`file` and 8 or more hex digits, as
 # dir(tempdir()) lists them). The padding between values on a masked line is reduced to
 # one space.
@@ -397,6 +510,21 @@ mask_volatile <- function(x, a) {
   orig <- x
   x <- gsub("(<[A-Za-z][A-Za-z ._]*: )0x[0-9a-fA-F]+>", "\\10x<address>>", x, perl = TRUE)
   x <- gsub("\\b0x[0-9a-fA-F]{8,16}\\b", "0x<address>", x, perl = TRUE)
+  x <- mask_folders(x, a)
+  x <- gsub(paste0("(<tempdir>[/\\\\]+)(?:(?:(?![0-9a-f]{6})[^/\\\\\\s'\"])*[0-9]{6,}[g-zA-Z_-][A-Za-z0-9_-]*?",
+                   "(?<![0-9a-f])", volatile_digits("[a-f]*"), "|[^/\\\\\\s'\"]*?[0-9a-f]{6,})"),
+            "\\1<tempfile>", x, perl = TRUE)
+  x <- gsub("(?<![A-Za-z0-9_.])file[0-9a-f]{8,}(?![A-Za-z0-9_])", "<tempfile>", x, perl = TRUE)
+  # print() pads columns to the longest value, whose length a masked one no longer
+  # shows: on a line where something was masked, a run of spaces between values is one
+  masked <- !is.na(x) & x != orig
+  x[masked] <- gsub("(?<=\\S) {2,}(?=\\S)", " ", x[masked], perl = TRUE)
+  x
+}
+
+# The spellings of a run's folders, the longest first, named by what stands for each. (Finding them takes
+# some milliseconds: they are kept in `a$folders`.)
+folder_spellings <- function(a) {
   spellings <- function(r) {
     v <- unique(c(r, normalizePath(r, winslash = "/", mustWork = FALSE),
                   normalizePath(r, winslash = "\\", mustWork = FALSE)))
@@ -408,19 +536,31 @@ mask_volatile <- function(x, a) {
   roots <- c(stats::setNames(run, rep("<run>", length(run))), stats::setNames(lib, rep("<library>", length(lib))),
              stats::setNames(tmp, rep("<tempdir>", length(tmp))))
   roots <- roots[nzchar(roots)]
-  roots <- roots[order(-nchar(roots))]
+  roots[order(-nchar(roots))]
+}
+
+mask_folders <- function(x, a) {
+  roots <- a$folders %||% folder_spellings(a)
   for (i in seq_along(roots)) x <- gsub(roots[[i]], names(roots)[i], x, fixed = TRUE)
   # the separator after a masked folder is written "/", so a masked path reads the same
   # on Windows (where tempfile() joins with a backslash) as elsewhere
-  x <- gsub("(<tempdir>|<run>|<library>)\\\\+", "\\1/", x, perl = TRUE)
-  x <- gsub("(<tempdir>[/\\\\]+)[^/\\\\\\s'\"]*?[0-9a-f]{6,}", "\\1<tempfile>", x, perl = TRUE)
-  x <- gsub("(?<![A-Za-z0-9_.])file[0-9a-f]{8,}(?![A-Za-z0-9_])", "<tempfile>", x, perl = TRUE)
-  # print() pads columns to the longest value, whose length a masked one no longer
-  # shows: on a line where something was masked, a run of spaces between values is one
-  masked <- !is.na(x) & x != orig
-  x[masked] <- gsub("(?<=\\S) {2,}(?=\\S)", " ", x[masked], perl = TRUE)
-  x
+  gsub("(<tempdir>|<run>|<library>)\\\\+", "\\1/", x, perl = TRUE)
 }
+
+# What differs from run to run in the names of a step's values, by which these are matched: an address,
+# or the name of a temporary file up to where a path goes on (`x$<tempdir>/<tempfile>.csv$id[100001]`).
+# What only looks like one there is a name of its own: a code (`0x0001F600`), and a file with a number
+# (`run_0000012345`), a day (`file20240101`) or a word (`decade`) in place of tempfile()'s hex digits.
+# (`word` for the letters before a number, as the last of `image20240101`)
+volatile_digits <- function(word = "") {
+  number <- "[0-9]{0,8}|0[0-9]*|(?:19|20)[0-9]{6}(?:[0-9]{2}){2,3}"
+  sprintf("(?!%s(?:%s)(?![0-9a-f]))[0-9a-f]{6,}", word, number)
+}
+volatile_names <- c(
+  "0x<address>" = "<[A-Za-z][A-Za-z ._]*: \\K0x[0-9a-fA-F]+(?=>)|\\b0x[0-9a-fA-F]{9,16}\\b",
+  "<tempfile>" = paste0(
+    "(?<=<tempdir>/)(?:file", volatile_digits(), "|(?!file[0-9a-f]{6})[^/\\\\\\s'\"$@\\[\\],|<]*?(?<![0-9a-f])",
+    volatile_digits("[a-f]*"), ")|(?<![A-Za-z0-9_.])file(?=[0-9a-f]{8})", volatile_digits(), "(?![A-Za-z0-9_])"))
 
 # Text a step outputs can hold bytes that are not valid UTF-8 (a latin1 string, raw
 # bytes); they are shown as <xx> so that capture never fails on them. R's mark "bytes",
@@ -448,17 +588,22 @@ split_lines <- function(x) {
   strsplit(sub("\n$", "", x), "\n", fixed = TRUE)[[1]]
 }
 
+# The objects that the code assigns at top level, whole or a part of them.
 assigned_names <- function(code) {
   exprs <- tryCatch(parse(text = code, keep.source = FALSE), error = function(e) expression())
   out <- character()
   for (e in exprs) {
     # (x <- f()) assigns and prints
     while (is.call(e) && identical(e[[1]], as.name("(")) && length(e) == 2L) e <- e[[2]]
-    if (is.call(e) && as.character(e[[1]])[1] %in% c("<-", "=", "<<-") && is.name(e[[2]])) {
-      out <- c(out, as.character(e[[2]]))
-    }
+    if (is.call(e) && as.character(e[[1]])[1] %in% c("<-", "=", "<<-")) out <- c(out, target_name(e[[2]]))
   }
   unique(out)
+}
+
+# The object that an assignment to `x` changes: `d` for `d`, `d$fit`, `d[i, ]` and `names(d)`.
+target_name <- function(x) {
+  while (is.call(x) && length(x) >= 2L) x <- x[[2L]]
+  if (is.name(x) || (is.character(x) && length(x) == 1L)) as.character(x) else character()
 }
 
 # Timed repeats. Each repeat runs in a throwaway child of the scenario environment, so
@@ -745,10 +890,6 @@ own_assignments <- function(code) {
   exprs <- tryCatch(parse(text = code, keep.source = FALSE), error = function(e) expression())
   out <- character()
   unknown <- FALSE
-  root <- function(x) {
-    while (is.call(x) && length(x) >= 2L) x <- x[[2L]]
-    if (is.name(x) || (is.character(x) && length(x) == 1L)) as.character(x) else character()
-  }
   strings <- function(x) {
     if (is.character(x)) return(x)
     if (is.call(x) && identical(x[[1L]], as.name("c"))) return(unlist(lapply(as.list(x)[-1L], strings)))
@@ -761,7 +902,7 @@ own_assignments <- function(code) {
     args <- as.list(e)[-1L]
     tags <- names(args) %||% rep("", length(args))
     found <- switch(name,
-      "<-" = , "=" = , "<<-" = , "%<>%" = root(e[[2L]]),
+      "<-" = , "=" = , "<<-" = , "%<>%" = target_name(e[[2L]]),
       "%<-%" = all.names(e[[2L]]),  # zeallot: c(a, b) %<-% list(1, 2)
       "for" = as.character(e[[2L]]),
       assign = , delayedAssign = {
@@ -1077,12 +1218,18 @@ empty_values <- function() {
 }
 
 # Data-frame rows are keyed by a unique character column where there is one, so a
-# reordered table still compares row by row.
+# reordered table still compares row by row. The attribute `column` says which one it is. (One text can
+# be missing: the row's key is `<NA>` then, as R prints it.)
 row_keys <- function(df) {
-  # (by their places, as a column can have no name, or that of an argument of paste())
-  chr <- which(vapply(df, function(v) is.character(v) || is.factor(v), logical(1), USE.NAMES = FALSE))
-  keys <- lapply(chr, function(j) utf8_safe(df[[j]]))
-  for (k in keys) if (!anyDuplicated(k) && !anyNA(k)) return(k)
+  # (by their places, as a column can have no name, or that of an argument of paste(); one that is
+  # a matrix has several texts for a row)
+  chr <- which(vapply(df, function(v) (is.character(v) || is.factor(v)) && length(v) == nrow(df), logical(1),
+                      USE.NAMES = FALSE))
+  keys <- lapply(chr, function(j) text_of(df[[j]]))
+  for (i in seq_along(keys)) {
+    k <- ifelse(is.na(keys[[i]]), "<NA>", keys[[i]])
+    if (!anyDuplicated(k)) return(structure(k, column = chr[i]))
+  }
   if (length(keys) > 1L) {
     k <- do.call(paste, c(keys, sep = "|"))
     if (!anyDuplicated(k)) return(k)
@@ -1094,102 +1241,149 @@ row_keys <- function(df) {
 
 # Every number and short string inside an object, keyed by its path (`values`), and the
 # class, size and names of every object met on the way (`shapes`, see join_shapes()).
-# Walks lists, data frames, matrices, S4 slots and S7 properties; of the classes in
-# a$skip_classes it notes the class only. Reports what it did not walk because of the
-# size caps, whose shape is noted all the same.
+# Walks lists, data frames, matrices, S4 slots and S7 properties, but no other attributes; of
+# the classes in a$skip_classes it notes the class only. Reports what it did not walk because
+# of the caps (the shape of what is over a size cap is noted all the same).
 flatten_values <- function(x, root, max_depth, a) {
   paths <- character()
   vals <- numeric()
   txts <- character()
   capped <- character()
+  deeper <- 0L
   s_path <- character()
   s_class <- character()
   s_size <- character()
   s_sep <- character()
   s_keys <- list()
-  add <- function(p, cells) {
-    if (!length(cells$value) || length(cells$value) != length(p)) return(invisible())
+  s_table <- integer()
+  # the elements of the vector `v` at `path`, which are to be called `p`, noting those not compared:
+  # strings that are too long, and all where the class has another length than it has values
+  add <- function(p, v, path) {
+    cells <- vector_cells(v, a)
+    n <- length(cells$value)
+    long <- sum(cells$text %in% long_string())
+    if (long) cap("%s: %d string(s) of more than 120 characters", label(path), long)
+    if (n && n != length(p)) cap("%s: %s in an object of length %d", label(path), count_text(n, "value"), length(p))
+    if (!n || n != length(p)) return(invisible())
     at <- length(paths) + seq_along(p)
     paths[at] <<- p
     vals[at] <<- cells$value
     txts[at] <<- cells$text
     invisible()
   }
-  shape <- function(x, path, size = NA_character_, keys = NULL, sep = NA_character_) {
+  # (gives the object's number, which is `table` for the columns of a table)
+  shape <- function(x, path, size = NA_character_, keys = NULL, sep = NA_character_, table = NA_integer_) {
     n <- length(s_path) + 1L
     s_path[n] <<- label(path)
     s_class[n] <<- shape_class(x)
     s_size[n] <<- size
     s_sep[n] <<- sep
     s_keys[n] <<- list(if (length(keys)) number_duplicates(as.character(keys)))
+    s_table[n] <<- table
+    n
   }
   # (names go through utf8_safe(), and elements are read by their place: a name can hold
   # any bytes)
   join <- function(path, nm, sep = "$") if (nzchar(path)) paste0(path, sep, nm) else paste0(nm)
+  element <- function(path, nm, sep = "$") if (startsWith(nm, "[[")) paste0(path, nm) else join(path, nm, sep)
   label <- function(path) if (nzchar(path)) path else "(value)"
   cap <- function(...) capped <<- c(capped, sprintf(...))
-  # the elements of a vector, noting the strings too long to compare
-  cells_of <- function(v, path) {
-    cells <- vector_cells(v)
-    long <- sum(cells$text %in% long_string())
-    if (long) cap("%s: %d string(s) of more than 120 characters", label(path), long)
-    cells
+  # (system.time() and proc.time() results differ in every run; the runner times steps itself. An object of
+  # S4 or S7 that extends a function has slots or properties, but those of a generic, of what setClass()
+  # returns or of a class of S7 are only what makes them)
+  class_only <- function(x) {
+    is.null(x) || is.function(x) && !(is_s4_or_s7(x) && !inherits(x, "S7_class") &&
+                                        !identical(attr(class(x), "package"), "methods")) ||
+      is.environment(x) || is.language(x) || inherits(x, c(a$skip_classes, "proc_time"))
+  }
+  # (the names in an object that can have some, but is not looked into, are not known)
+  unread <- function(x) if (is.environment(x) || inherits(x, a$skip_classes)) NA
+  # A column of a table, which is number `table` of the objects and at `depth`. `key` has the names
+  # of the table's rows, NULL where only the shape is noted.
+  column <- function(v, path, key, table, depth) {
+    if (class_only(v)) {
+      shape(v, path, keys = unread(v), table = table)
+    } else if (is_table(v)) {
+      # (its columns have the same rows)
+      n <- shape(v, path, table = table)
+      if (depth < max_depth) columns(v, path, key, n, depth + 1L) else deeper <<- deeper + 1L
+    } else if (is_s4_or_s7(v)) {
+      shape(v, path, keys = part_names(v), sep = "@", table = table)
+      if (length(key)) parts(parts_of(v), path, "@", key, depth)
+    } else {
+      # a matrix has `k` values for each row, and where `k` is not 1 they are told apart: `m[a,2]`
+      d <- attr(v, "dim", exact = TRUE)
+      k <- prod(d[-1L])
+      nms <- if (length(d) == 2L) colnames(v)
+      shape(v, path, size = if (length(d) > 1L) count_text(k, "column") else NA_character_,
+            keys = if (!is.null(nms)) sprintf("[,%s]", utf8_safe(nms)), table = table)
+      if (k == 0 || !length(key)) return(invisible())
+      cell <- if (k == 1) key else paste(rep(key, each = k), utf8_safe(nms %||% seq_len(k)), sep = ",")
+      at <- by_row(length(key), k)
+      if (!is_list(v)) {
+        add(sprintf("%s[%s]", path, cell), if (k == 1) v[at] else cells_at(v, at), path)
+      } else if (in_elements(v, length(at))) {
+        v <- unclass(v)[at]
+        for (i in seq_along(at)) walk(v[[i]], sprintf("%s[[%s]]", path, cell[i]), depth + 1L)
+      } else {
+        parts(unclass(v), path, "$", key, depth)
+      }
+    }
+    invisible()
+  }
+  # What a column is made of, as the slots of an S4 object: read like a column where it has a value
+  # for each row.
+  parts <- function(x, path, sep, key, depth) {
+    nms <- element_names(x)
+    for (i in seq_along(x)) {
+      p <- element(path, nms[i], sep)
+      if (NROW(x[[i]]) == length(key)) column(x[[i]], p, key, NA_integer_, depth) else walk(x[[i]], p, depth)
+    }
+  }
+  # (of the column `named` that the rows are keyed by, only the shape is noted: its text is in every path)
+  columns <- function(x, path, key, table, depth, named = NULL) {
+    x <- unclass(x)
+    path <- column_paths(path, names(x) %||% character(length(x)))
+    for (j in seq_along(path)) column(x[[j]], path[j], if (!j %in% named) key, table, depth)
   }
   walk <- function(x, path, depth) {
-    if (depth > max_depth) return(invisible())
-    # system.time() and proc.time() results differ in every run; the runner times
-    # steps itself
-    if (is.null(x) || is.function(x) || is.environment(x) || is.language(x) ||
-        inherits(x, c(a$skip_classes, "proc_time"))) {
-      shape(x, path, size = if (is.data.frame(x)) count_text(nrow(x), "row") else NA_character_,
-            keys = if (inherits(x, a$skip_classes)) NA)
+    if (depth > max_depth) {
+      if (!class_only(x)) deeper <<- deeper + 1L
       return(invisible())
     }
-    if (inherits(x, "S7_object")) {
-      props <- s7_properties(x)
-      shape(x, path, keys = props, sep = "@")
-      at <- attributes(x)
-      for (nm in intersect(props, names(at))) walk(at[[nm]], join(path, nm, "@"), depth + 1L)
+    if (class_only(x)) {
+      shape(x, path, size = if (is.data.frame(x)) count_text(nrow(x), "row") else NA_character_, keys = unread(x))
       return(invisible())
     }
-    if (isS4(x)) {
-      slots <- methods::slotNames(x)
-      shape(x, path, keys = slots, sep = "@")
-      for (s in slots) walk(methods::slot(x, s), join(path, s, "@"), depth + 1L)
+    if (is_s4_or_s7(x)) {
+      shape(x, path, keys = part_names(x), sep = "@")
+      x <- parts_of(x)
+      for (i in seq_along(x)) walk(x[[i]], join(path, names(x)[i], "@"), depth + 1L)
       return(invisible())
     }
-    if (is.data.frame(x)) {
-      n <- nrow(x)
+    if (is_table(x)) {
+      n <- if (is.data.frame(x)) nrow(x) else NROW(unclass(x)[[1L]])
       small <- n <= a$max_rows
-      key <- if (small && n > 0L) row_keys(x)
-      shape(x, path, size = count_text(n, "row"), keys = if (small) key else NA)
-      cols <- utf8_safe(names(x))
-      for (j in seq_along(cols)) shape(x[[j]], join(path, cols[j]))
+      key <- if (small && n > 0L) (if (is.data.frame(x)) row_keys(x) else as.character(seq_len(n)))
       if (!small) cap("%s: data frame with %d rows (cap %d)", label(path), n, a$max_rows)
-      if (!small || n == 0L) return(invisible())
-      for (j in seq_along(cols)) {
-        v <- x[[j]]
-        # (the column the rows are keyed by is in every path already)
-        if (!is.atomic(v) || ((is.character(v) || is.factor(v)) && identical(utf8_safe(v), key))) next
-        add(sprintf("%s[%s]", join(path, cols[j]), key), cells_of(v[seq_len(n)], join(path, cols[j])))
-      }
+      table <- shape(x, path, size = count_text(n, "row"), keys = if (small) key else NA)
+      columns(x, path, as.vector(key), table, depth, attr(key, "column"))
       return(invisible())
     }
-    if (is.list(x) && !inherits(x, "POSIXlt")) {
-      n <- length(x)
-      nms <- utf8_safe(names(x))[seq_len(n)]
-      unnamed <- is.na(nms) | !nzchar(nms)
-      nms[unnamed] <- paste0("[[", seq_len(n), "]]")[unnamed]
-      shape(x, path, size = size_text(x), keys = if (!all(unnamed)) nms, sep = "$")
-      for (i in seq_len(n)) {
-        nm <- nms[i]
-        walk(x[[i]], if (startsWith(nm, "[[")) paste0(path, nm) else join(path, nm), depth + 1L)
-      }
+    if (is_list(x)) {
+      # (the elements as they are stored: the methods of a class can give others, as person()'s, of
+      # which each one's only element is itself. But its size is the one that dim() or length() gives)
+      v <- unclass(x)
+      nms <- element_names(v)
+      shape(x, path, size = tryCatch(size_text(x, dim(x)), error = function(e) size_text(v)),
+            keys = if (!all(startsWith(nms, "[["))) nms, sep = "$")
+      for (i in seq_along(v)) walk(v[[i]], element(path, nms[i]), depth + 1L)
       return(invisible())
     }
-    n <- length(x)
-    if (is.matrix(x)) {
-      small <- n <= a$max_cells
+    # (by the attribute, as dim() and names() can have methods: with the package proxy loaded, those
+    # of a `dist` say it is a square matrix)
+    if (length(attr(x, "dim", exact = TRUE)) == 2L) {
+      small <- length(x) <= a$max_cells  # (a survival object has as many elements as times)
       rn <- if (!is.null(rownames(x))) utf8_safe(rownames(x))
       cn <- if (!is.null(colnames(x))) utf8_safe(colnames(x))
       keys <- c(if (!is.null(rn)) sprintf("[%s,]", rn), if (!is.null(cn)) sprintf("[,%s]", cn))
@@ -1198,37 +1392,139 @@ flatten_values <- function(x, root, max_depth, a) {
         cap("%s: %d x %d matrix (cap %d cells)", label(path), nrow(x), ncol(x), a$max_cells)
         return(invisible())
       }
-      by_row <- as.vector(t(matrix(seq_len(n), nrow(x), ncol(x))))
       add(sprintf("%s[%s,%s]", path, rep(rn %||% seq_len(nrow(x)), each = ncol(x)),
-                  rep(cn %||% seq_len(ncol(x)), nrow(x))), cells_of(as.vector(x)[by_row], path))
+                  rep(cn %||% seq_len(ncol(x)), nrow(x))), cells_at(x, by_row(nrow(x), ncol(x))), path)
       return(invisible())
     }
+    n <- length(x)
     small <- n <= a$max_length
-    nms <- names(x)
+    nms <- names(if (is.atomic(x)) unclass(x) else x)
     if (!is.null(nms)) nms <- ifelse(is.na(nms) | !nzchar(nms), seq_len(n), utf8_safe(nms))
     shape(x, path, size = size_text(x), keys = if (small || is.null(nms)) nms else NA)
     if (!small) {
       cap("%s: vector of length %d (cap %d)", label(path), n, a$max_length)
       return(invisible())
     }
-    add(if (n == 1L && is.null(nms)) label(path) else sprintf("%s[%s]", path, nms %||% seq_len(n)),
-        cells_of(x, path))
+    add(if (n == 1L && is.null(nms)) label(path) else sprintf("%s[%s]", path, nms %||% seq_len(n)), x, path)
     invisible()
   }
   walk(x, root, 0L)
+  if (deeper) {
+    cap("%s: %s nested deeper than %s", label(root), count_text(deeper, "element"), count_text(max_depth, "level"))
+  }
   list(values = data.frame(path = number_duplicates(paths), value = vals, text = txts,
                            stringsAsFactors = FALSE),
-       shapes = list(path = number_duplicates(s_path), class = s_class, size = s_size, sep = s_sep, keys = s_keys),
+       shapes = list(path = number_duplicates(s_path), class = s_class, size = s_size, sep = s_sep, keys = s_keys,
+                     table = s_table),
        capped = capped)
+}
+
+# A data frame, or a vector of records of vctrs or wk, which is stored as one of its fields.
+is_table <- function(x) is.data.frame(x) || inherits(x, c("vctrs_rcrd", "wk_rcrd"))
+
+# A list of elements that are compared each for itself. Dates and times and package versions
+# can be stored as lists, too, and are compared as text.
+is_list <- function(x) is.list(x) && !inherits(x, c("POSIXlt", "numeric_version"))
+
+is_s4_or_s7 <- function(x) isS4(x) || inherits(x, "S7_object")
+
+# The names of an S4 object's slots or an S7 object's properties. (Of the definition of a class,
+# slotNames() gives the slots that its objects have. An object from a file can lack slots that its
+# class has got since.)
+part_names <- function(x) {
+  if (inherits(x, "S7_object")) return(s7_properties(x))
+  nms <- methods::slotNames(if (methods::is(x, "classRepresentation")) class(x) else x)
+  has <- function(s) tryCatch({
+    methods::slot(x, s)
+    TRUE
+  }, error = function(e) FALSE)
+  nms[vapply(nms, has, NA)]
+}
+
+# The slots, or the stored properties, by their names, and as `.data` what an S7 object holds beside
+# those, where its class extends one of vectors, lists or tables. An S4 object has it in the slot
+# `.Data`, but without the names of the elements, or of the rows and columns, which it gets here.
+parts_of <- function(x) {
+  nms <- part_names(x)
+  if (!inherits(x, "S7_object")) {
+    out <- stats::setNames(lapply(nms, function(s) methods::slot(x, s)), nms)
+    if (!".Data" %in% nms) {
+      # (that of a class of S3, as Date, is no slot)
+      if (".S3Class" %in% nms && typeof(x) != "S4") {
+        out$.Data <- tryCatch(methods::S3Part(x, strictS3 = TRUE), error = function(e) NULL)
+      }
+      return(out)
+    }
+    own <- attr(x, "names", exact = TRUE)
+    table <- if (is.data.frame(x)) tryCatch(methods::S3Part(x, strictS3 = TRUE), error = function(e) NULL)
+    if (!is.null(table)) {
+      out$.Data <- table
+      out[c("names", "row.names", ".S3Class")] <- NULL
+    } else if (length(own) && length(own) == length(out$.Data)) {
+      names(out$.Data) <- own
+      out$names <- NULL
+    }
+    return(out)
+  }
+  at <- attributes(x)
+  # (a property that is NULL has no attribute, as one that is computed can have none)
+  defined <- attr(at$S7_class, "properties")
+  computed <- function(s) is.list(defined[[s]]) && is.function(defined[[s]]$getter)
+  nms <- nms[nms %in% names(at) | !vapply(nms, computed, NA)]
+  out <- stats::setNames(lapply(nms, function(s) at[[s]]), nms)
+  if (!is.atomic(x) && !is.list(x)) return(out)
+  attributes(x) <- at[setdiff(names(at), c(nms, "class", "S7_class"))]
+  of <- attr(at$S7_class, "parent")
+  while (inherits(of, "S7_class")) of <- attr(of, "parent")
+  if (inherits(of, "S7_S3_class")) class(x) <- unclass(of)$class
+  c(out, list(.data = x))
+}
+
+# The names of a list's elements as they are in paths: `[[2]]` for one that has none.
+element_names <- function(x) {
+  nms <- utf8_safe(names(x))[seq_along(x)]
+  unnamed <- is.na(nms) | !nzchar(nms)
+  nms[unnamed] <- paste0("[[", seq_along(x), "]]")[unnamed]
+  nms
+}
+
+# Whether a list has an element for each of `n` values. One with a class can have a list of fields in
+# place of that, of each of which `[` takes a part.
+in_elements <- function(x, n) {
+  first <- function() tryCatch(length(unclass(x[1L])), error = function(e) 1L)
+  length(unclass(x)) == n && (!is.object(x) || n == 0L || first() == 1L)
+}
+
+# The places of the elements of a matrix of `n` rows and `k` columns, row by row.
+by_row <- function(n, k) as.vector(t(matrix(seq_len(n * k), n, k)))
+
+# The elements of a matrix at the places `at`, as a vector. Dates and the like stay what they are.
+cells_at <- function(x, at) {
+  v <- as.vector(x)[at]
+  own <- intersect(names(attributes(x)), c("class", "units", "tzone"))
+  if (inherits(x, date_classes)) attributes(v) <- attributes(x)[own]
+  v
+}
+
+# The paths of the columns `nms` of a table at `path`. One without a name is called so: a rule with
+# an empty path would match any.
+column_paths <- function(path, nms) {
+  nms <- paste0(utf8_safe(nms))
+  nms[!nzchar(nms)] <- "(no name)"
+  if (nzchar(path)) sprintf("%s$%s", path, nms) else nms
 }
 
 # The shapes of a step's objects, joined. As parallel vectors: where each object is
 # (`path`), its class, its size (NA where it has none to compare) and its names, the
 # keys of its rows or the names of its slots (`keys`, NULL without any, NA where they are
 # not recorded, as over a size cap). `sep` is what joins a key to the path in
-# struct_paths() ("$" or "@"), NA where keys are no elements.
+# struct_paths() ("$" or "@"), NA where keys are no elements. `table` is, for a column of a
+# table, the table's place in these vectors, NA for other objects.
 join_shapes <- function(shapes) {
-  none <- list(path = character(), class = character(), size = character(), sep = character(), keys = list())
+  none <- list(path = character(), class = character(), size = character(), sep = character(), keys = list(),
+               table = integer())
+  before <- cumsum(c(0L, vapply(shapes, function(s) length(s$path), 0L)))
+  for (i in seq_along(shapes)) shapes[[i]]$table <- shapes[[i]]$table + before[i]
   out <- do.call(Map, c(list(f = c), list(none), shapes))
   out$path <- number_duplicates(out$path)
   out
@@ -1246,8 +1542,7 @@ shape_class <- function(x) {
 
 count_text <- function(n, what) sprintf("%d %s%s", n, what, if (n == 1L) "" else "s")
 
-size_text <- function(x) {
-  d <- dim(x)
+size_text <- function(x, d = attr(x, "dim", exact = TRUE)) {
   if (length(d) > 1L) paste(d, collapse = " x ") else sprintf("length %d", length(x))
 }
 
@@ -1255,13 +1550,19 @@ size_text <- function(x) {
 # with each other, only told from shorter ones. R/compare.R has the same text.
 long_string <- function() "<more than 120 characters>"
 
+# Dates, months and quarters of zoo, times, clock times of data.table and time differences are stored
+# as numbers, of which one is so near to the next that it can be the same within `tol`.
+date_classes <- c("Date", "yearmon", "yearqtr", "POSIXct", "ITime", "difftime")
+
 # The elements of a vector as they are compared: numbers (and logicals) as numbers,
-# strings, factors, dates and times as text. Types compared by their shape only give no
-# elements: complex and raw vectors, and time differences, which like system.time()
-# results are mostly how long something took.
-vector_cells <- function(v) {
-  if (is.numeric(v) || is.logical(v)) {
-    v <- as.numeric(v)
+# strings, factors, dates, times and package versions as text. Types compared by their shape
+# only give no elements: complex and raw vectors, and time differences, which like
+# system.time() results are mostly how long something took. (`a` are the runner's arguments.)
+vector_cells <- function(v, a = list()) {
+  # (is.numeric() is FALSE for some classes of numbers)
+  if (is.logical(v) || typeof(v) %in% c("integer", "double") && !inherits(v, c("factor", date_classes))) {
+    # (a class of vctrs can have no conversion to numbers)
+    v <- tryCatch(as.numeric(v), error = function(e) as.numeric(unclass(v)))
     return(list(value = v, text = rep(NA_character_, length(v))))
   }
   text <- tryCatch({
@@ -1270,12 +1571,35 @@ vector_cells <- function(v) {
     } else if (inherits(v, "POSIXt")) {
       v <- as.POSIXct(v)
       clock_masked(format(v, "%Y-%m-%d %H:%M:%S %Z"), v, "<now>")
-    } else if (is.character(v) || is.factor(v)) {
-      utf8_safe(as.character(v))
+    } else if (inherits(v, c("yearmon", "yearqtr", "ITime"))) {
+      period_text(v)
+    } else if (is.character(v) || is.factor(v) || inherits(v, "numeric_version")) {
+      text_of(v)
     }
   }, error = function(e) NULL)
-  text[!is.na(text) & nchar(text) > 120L] <- long_string()
+  is_long <- function() !is.na(text) & nchar(text) > 120L
+  # (a path counts as it is recorded, without the folder of the library or the temporary one)
+  k <- which(is_long() & grepl("[/\\\\]", text))
+  if (length(k)) {
+    k <- k[Reduce(`|`, lapply(a$folders %||% folder_spellings(a), grepl, text[k], fixed = TRUE))]
+    text[k] <- mask_volatile(text[k], a)
+  }
+  text[is_long()] <- long_string()
   list(value = rep(NA_real_, length(text)), text = as.character(text))
+}
+
+# Strings, factors and package versions as text. (A class of vctrs can have no conversion to it.)
+text_of <- function(v) utf8_safe(tryCatch(as.character(v), error = function(e) as.character(unclass(v))))
+
+# Months and quarters (stored in years) and clock times (in seconds) as text, as `2020-01`, `2020 Q1`
+# and `10:00:00`. The packages they are from need not be loaded.
+period_text <- function(v) {
+  n <- if (inherits(v, "yearmon")) 12 else if (inherits(v, "yearqtr")) 4 else 1
+  k <- round(as.numeric(unclass(v)) * n)
+  text <- if (n == 12) sprintf("%.0f-%02.0f", k %/% 12, k %% 12 + 1) else
+    if (n == 4) sprintf("%.0f Q%.0f", k %/% 4, k %% 4 + 1) else
+      sprintf("%02.0f:%02.0f:%02.0f", k %/% 3600, k %/% 60 %% 60, k %% 60)
+  ifelse(is.na(k), NA_character_, text)
 }
 
 # Dates and times (`text`, of the values `v`) read from the clock while this process
@@ -1296,7 +1620,8 @@ clock_masked <- function(text, v, mask) {
 # The names of an S7 object's properties, from its class (inherited and computed ones
 # included).
 s7_properties <- function(x) {
-  names(attr(attr(x, "S7_class"), "properties")) %||% setdiff(names(attributes(x)), c("class", "S7_class"))
+  properties <- attr(attr(x, "S7_class"), "properties")
+  if (is.null(properties)) setdiff(names(attributes(x)), c("class", "S7_class")) else as.character(names(properties))
 }
 
 # Repeated element names (list(a = 1, a = 2), c(x = 1, x = 5)) give one path twice;
@@ -1323,7 +1648,7 @@ struct_paths <- function(x, path, skip, depth = 0L) {
   }
   if (isS4(x)) {
     out <- character()
-    for (s in methods::slotNames(x)) {
+    for (s in part_names(x)) {
       p <- join(s, "@")
       out <- c(out, p, struct_paths(methods::slot(x, s), p, skip, depth + 1L))
     }
@@ -1332,11 +1657,7 @@ struct_paths <- function(x, path, skip, depth = 0L) {
   if (!is.list(x) || is.null(names(x))) return(character())
   raw <- names(x)
   nms <- utf8_safe(raw)
-  if (is.data.frame(x)) {
-    p <- vapply(nms, join, "", USE.NAMES = FALSE)
-    p[!nzchar(p)] <- "(no name)"  # (of a table that is shown: a rule with an empty path would match any)
-    return(p)
-  }
+  if (is.data.frame(x)) return(column_paths(path, nms))
   # whether R finds an element by its name: not by one that is not valid UTF-8, nor by one with
   # R's mark "bytes" (at which identical() stops in R 4.1)
   finds <- function(i) is.character(raw) && Encoding(raw[i]) != "bytes" && identical(nms[i], raw[i])

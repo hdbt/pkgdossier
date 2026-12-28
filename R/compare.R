@@ -52,31 +52,54 @@
 #' change in method.
 #'
 #' **Values.** In steps that collect values (see [step()]), numbers are compared as
-#' numbers, and strings of up to 120 characters, factors, dates and times as text. Each
-#' object is compared by its class, its size (the length of a vector or list, the rows
-#' of a table, the dimensions of a matrix) and its names too, and `detail` says which
-#' changed: a result that got shorter is one `value_moved`, `length 5` to `length 3`,
-#' not one for each element it lost. Elements and rows are matched by name where they
-#' have names, so their order is not compared, and else by their place. The text of a
-#' vector or table that got longer or shorter is matched in order instead, so that an
-#' element put in at the start does not count as a change of every other: only text that
-#' was replaced is reported beside the new size, by its place in the baseline, and the
-#' report lists the elements only one version has. Not told apart are whole numbers stored
-#' as integers or as doubles, and strings of more than 120 characters. Time differences
-#' are compared by class and size only, since most say how long something took, and the
-#' time or date of the run itself (`Sys.time()`, `Sys.Date()`) is no difference.
+#' numbers, and strings of up to 120 characters, factors, dates, months, times and package
+#' versions as text. Each object is compared by its class, its size (the length of a
+#' vector or list, the rows of a table, the dimensions of a matrix) and its names too,
+#' and `detail` says which changed: a result that got shorter is one `value_moved`,
+#' `length 5` to `length 3`, not one for each element it lost. A column of a table that
+#' has several values in each row is compared value by value as well: `x$m[b,sd]` is what
+#' the matrix `m` has in the row `b` and its own column `sd`, `x$d$v[b]` is in the column
+#' `v` of the table `d`, `x$l[[b]]` is an element of the list `l`, and `x$p@day[b]` is in
+#' the slot `day` of `p`, a column of an S4 class. What an S7 object that extends a vector,
+#' a list or a table has beside its properties is `x@.data`, and what such an S4 object has
+#' beside its slots is `x@.Data`.
+#'
+#' The values that a step shows are compared by the expressions that show them, so that
+#' one which only one version shows does not move the others. Where a step shows several,
+#' they are called `#1`, `#2` and so on (`#2$est[b]`). A single one is `(value)`, and what
+#' is in it is named without that (`est[b]`), unless the step assigns an object that has the
+#' name of one of its elements: then it is `#1` as well (`#1$est[b]`).
+#'
+#' Elements and rows are matched by name where they have names, so their order is not
+#' compared, and else by their place. The name of a row is its text in the first column of
+#' text or factors in which no text comes twice (`<NA>` for one that is missing), or in all
+#' such columns together; the row names count, and are compared, only where a table has none
+#' of these. The text of a vector or table that got longer or shorter is matched in order
+#' instead, so that an element put in at the start does not count as a change of every other:
+#' only text that was replaced is reported beside the new size, by its place in the baseline,
+#' and the report lists the elements only one version has.
+#'
+#' Whole numbers stored as integers or as doubles are the same, and so are strings of more
+#' than 120 characters. Time differences, most of which say how long something took, and
+#' complex and raw vectors are compared by class and size only. Of an object of the
+#' `skip_classes` of [dossier()] only the class is compared, and the number of rows if it
+#' is a table. Attributes other than class, size and names are not compared. The report
+#' says what the `caps` of [dossier()] left out. The time or date of the run itself
+#' (`Sys.time()`, `Sys.Date()`) is no difference.
 #'
 #' **Determinism.** With `order = "abba"` each version ran twice, and its two runs of
 #' a step are first compared with each other, by the same rules. What differs between
 #' them comes from the step (unseeded randomness, a clock), not from the version, and is
 #' left out of the comparison of the versions: the numbers and short strings, the
-#' objects whose class, size or names differ, the element names, the warnings (also when only their numbers differ, as a convergence
-#' warning that names its gradient), the condition classes, the images whose drawing
-#' differs (when both versions draw as many images), the number of images, and the
-#' lines of the console output and of the printed value that differ. The step gets an
-#' `unstable` difference that says what was left out (`detail`), and the rest of the
-#' step is compared as usual; a step whose only difference is `unstable` has status
-#' `"unstable"`. When one run errors and the other does not, one run does not run the
+#' objects whose class, size or names differ, the element names, the warnings (also when
+#' only their numbers differ, as in a convergence warning that names its gradient), the
+#' condition classes, the images whose drawing differs (when both versions draw as many
+#' images), the number of images, and the lines of the console output and of the printed
+#' value that differ. The step gets an `unstable` difference that says what was left out
+#' (`detail`), and the rest of the step is compared as usual; a step whose only
+#' difference is `unstable` has status `"unstable"`. A warning whose numbers differ is
+#' still new, or gone, when both runs of one version give it and neither run of the other
+#' does. When one run errors and the other does not, one run does not run the
 #' step, or both error but in one R stopped in it, it timed out or pkgdossier could not
 #' capture it, nothing in the step is compared. With two runs per version, a number or
 #' short string counts as moved only when it moved between every run of the baseline
@@ -117,11 +140,12 @@
 #' version. For each step, the bullets that name a function of the
 #' package the step uses are attached to the step and to each of its differences
 #' (column `news`). A function is "used" when its name appears in the step's code,
-#' when it is a method for the class of the step's last visible value (so
-#' `print.myclass()` for a printed `myclass` object), or when it produced an object
+#' when it is a method for the class of the last value other than `NULL` that the step
+#' shows (so `print.myclass()` for a printed `myclass` object), or when it produced an object
 #' the step uses: `fit <- fit_model(d)` in one step makes `summary(fit)` in a later
 #' step use `fit_model()` too, following assignments through the scenario. An object
-#' assigned anew no longer counts as made by what made its old value. A bullet
+#' assigned anew no longer counts as made by what made its old value; one of which a part
+#' is assigned (`fit$note <- f()`) does, and by what made the part. A bullet
 #' "names" a function as
 #' `fn()`, `pkg::fn()`, `` `fn` ``, or, for names with a dot or an underscore, the
 #' bare name. A difference whose step has no such bullet gets `no_news = TRUE`, or
@@ -167,7 +191,9 @@
 #'   package's installed DESCRIPTION (`Version`, `Packaged`, `Built`, ...) and whose two
 #'   sides are that field in the two versions is left out and counted: an example
 #'   that prints [sessionInfo()] or [packageDescription()] shows them, and they
-#'   differ between any two versions.
+#'   differ between any two versions. So is the package's own version as
+#'   [packageVersion()] gives it, whatever its path. (Where a step prints them, the
+#'   printed lines are changed output all the same.)
 #' @param accept Rules for differences already read and accepted: a CSV file written
 #'   by [accept_differences()] or a data frame with its columns. Accepted
 #'   differences keep their rows, marked `accepted`, and are left out of the counts
@@ -296,7 +322,8 @@ compare_runs <- function(d, tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_ti
       }
       rec <- compare_step(x, sb$steps[[st]], y, tb$steps[[st]], opts)
       if (!keep_metadata && nrow(rec$diffs)) {
-        own <- own_metadata(rec$diffs, desc_base, desc_cand)
+        own <- own_metadata(rec$diffs, desc_base, desc_cand,
+                            name_shown(list(x, sb$steps[[st]], y, tb$steps[[st]]))[c(1L, 3L)])
         if (any(own)) {
           n_metadata <- n_metadata + sum(own)
           rec$own_metadata <- sum(own)
@@ -310,8 +337,10 @@ compare_runs <- function(d, tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_ti
       rec$news_functions <- traced$functions
       rec$news <- news_for_step(news$bullets, rec$news_functions)
       if (nrow(rec$diffs)) {
+        # (what is assigned; that of a value the step shows starts with the number of its expression)
+        objects <- grep("^#[0-9]", c(x$shapes$path, y$shapes$path), value = TRUE, invert = TRUE)
         rec$diffs$news <- vapply(seq_len(nrow(rec$diffs)), function(k) {
-          b <- rank_news(rec$news, rec$diffs$kind[k], rec$diffs$path[k])
+          b <- rank_news(rec$news, rec$diffs$kind[k], rec$diffs$path[k], objects)
           if (length(b)) paste(b, collapse = "\n") else NA_character_
         }, "")
         rec$diffs$no_news <- if (is.null(news$bullets)) NA else !length(rec$news)
@@ -407,18 +436,25 @@ compare_step <- function(x, x2, y, y2, opts) {
     if (!is.null(r$error) && length(r$error) != 1L) r$error <- paste(r$error, collapse = "\n")
     r
   }
-  x <- one_text(x)
-  x2 <- one_text(x2)
-  y <- one_text(y)
-  y2 <- one_text(y2)
+  runs <- name_shown(list(one_text(x), one_text(x2), one_text(y), one_text(y2)))
+  x <- runs[[1L]]
+  x2 <- runs[[2L]]
+  y <- runs[[3L]]
+  y2 <- runs[[4L]]
   rows <- list()
   # `lines` is the change as a small diff, where `cand` does not say what changed
   add <- function(kind, path = NA_character_, base = NA_character_, cand = NA_character_,
                   rel = NA_real_, detail = NA_character_, lines = text_lines(base, cand)) {
-    rows[[length(rows) + 1L]] <<- data.frame(
-      kind = kind, severity = difference_kinds()[[kind]], path = path,
-      base = as.character(base), cand = as.character(cand), rel_change = rel,
-      detail = detail, lines = lines, stringsAsFactors = FALSE)
+    rows[[length(rows) + 1L]] <<- list(kind = kind, path = path, base = base, cand = cand, rel_change = rel,
+                                       detail = detail, lines = lines)
+  }
+  # (one table made at the end: a step can have thousands of differences)
+  as_table <- function(rows) {
+    text <- function(field) vapply(rows, function(r) as.character(r[[field]]), "")
+    data.frame(kind = text("kind"), severity = unname(difference_kinds()[text("kind")]), path = text("path"),
+               base = text("base"), cand = text("cand"),
+               rel_change = vapply(rows, function(r) as.numeric(r$rel_change), 0),
+               detail = text("detail"), lines = text("lines"), stringsAsFactors = FALSE)
   }
   noise <- list(base = run_noise(x, x2, self_opts(opts, "base")), cand = run_noise(y, y2, self_opts(opts, "cand")))
   # what differs between the two runs of either version
@@ -465,8 +501,11 @@ compare_step <- function(x, x2, y, y2, opts) {
     if (has_shapes) rec$values$shape_changed <- lapply(shape_changed, utils::head, 4L)
   }
   if (!is.null(x$struct) && !is.null(y$struct)) {
-    rec$struct <- list(only_base = setdiff(setdiff(x$struct, y$struct), quiet("elements")),
-                       only_cand = setdiff(setdiff(y$struct, x$struct), quiet("elements")))
+    only_in <- function(r, s) {
+      lost <- c(setdiff(r$struct, s$struct), lost_columns(r$shapes, s$shapes))
+      setdiff(lost, c(quiet("elements"), in_skipped(lost, r$shapes, s$shapes)))
+    }
+    rec$struct <- list(only_base = only_in(x, y), only_cand = only_in(y, x))
   }
   nb <- length(x$files)
   nc <- length(y$files)
@@ -497,7 +536,7 @@ compare_step <- function(x, x2, y, y2, opts) {
 
   finish <- function(status) {
     rec$status <- status
-    rec$diffs <- if (length(rows)) do.call(rbind, rows) else
+    rec$diffs <- if (length(rows)) as_table(rows) else
       empty_diffs()[, setdiff(names(empty_diffs()), c("scenario", "step", "label", "accepted", "accepted_reason"))]
     rec$kinds <- unique(rec$diffs$kind)
     rec
@@ -644,7 +683,7 @@ compare_step <- function(x, x2, y, y2, opts) {
                              cand = fmt_num(r[[3]], opts$tol), rel = rel_change(r[[2]], r[[3]]))
     # (a string that became or stopped being NA is shown as a number is)
     for (r in v$text_changed) add("value_moved", path = r[[1]], base = r[[2]] %|NA% "NA", cand = r[[3]] %|NA% "NA",
-                                  detail = "text")
+                                  detail = if (is_version(r[[1]], x$shapes)) "version" else "text")
     for (r in shape_changed) {
       add("value_moved", path = r[[1]], base = r[[2]], cand = r[[3]], detail = r[[4]],
           lines = paste(c(r[[5]], texts[[r[[1]]]]), collapse = "\n"))
@@ -686,6 +725,78 @@ compare_step <- function(x, x2, y, y2, opts) {
     }
   }
   finish(step_status(vapply(rows, function(r) r$kind[1], "")))
+}
+
+# The records of a step's `runs` (NULL for a run there is none of) with the values that it shows called
+# by the same names. The runner calls each by the number of its expression (`#4$est[b]`), as a value that
+# one version shows can be one that the other returns invisibly. Here they are `#1`, `#2`, ..., without
+# those that are NULL in every run, and an only one has no name (`est[b]`), unless the step assigns an
+# object that has the name of one of its elements. A value is left out that is an object the step assigns,
+# the same in every run that shows it, as that object is compared; and so are the element names (`struct`)
+# of a value that some run does not show, as they are not gone. (A run of an earlier version has no
+# `shown`, and its values their names.)
+name_shown <- function(runs) {
+  shown <- Filter(length, lapply(runs, `[[`, "shown"))
+  if (!length(shown)) return(runs)
+  number <- function(p) {
+    to <- attr(regexpr("^#[0-9]+", p), "match.length")
+    list(of = as.integer(ifelse(to > 0L, substr(p, 2L, to), NA)), rest = substring(p, pmax(to, 0L) + 1L))
+  }
+  named <- sort(unique(unlist(lapply(shown, function(s) s$at[!s$null]))))
+  assigned <- vapply(named, function(n) {
+    same_as <- unlist(lapply(shown, function(s) s$same_as[s$at %in% n]), recursive = FALSE)
+    length(Reduce(intersect, same_as)) > 0L
+  }, NA)
+  everywhere <- Reduce(intersect, lapply(shown, `[[`, "at"))
+  # (the value itself is `(value)`, as in `(value): 3 values in an object of length 1` of `capped`)
+  bare <- function(rest) ifelse(grepl("^(:|$)", rest), paste0("(value)", rest), sub("^[$@]", "", rest))
+  paths <- lapply(runs, function(r) number(as.character(r$shapes$path)))
+  own <- unlist(lapply(paths, function(p) p$rest[is.na(p$of)]))
+  alone <- length(named) == 1L && !any(unlist(lapply(paths, function(p) bare(p$rest[!is.na(p$of)]))) %in% own)
+  # the paths `p` by their new names, NA for those left out (an object can be called `#1`, too)
+  rename <- function(p, which = named[!assigned]) {
+    n <- number(p)
+    k <- which(n$of %in% unlist(lapply(shown, `[[`, "at")))
+    to <- if (alone) bare(n$rest[k]) else paste0("#", match(n$of[k], named), n$rest[k])
+    p[k] <- ifelse(n$of[k] %in% which, to, NA)
+    p
+  }
+  lapply(runs, function(r) {
+    if (is.null(r$shown)) return(r)
+    r$values$path <- rename(r$values$path)
+    r$values <- r$values[!is.na(r$values$path), , drop = FALSE]
+    r$shapes$path <- rename(r$shapes$path)
+    keep <- which(!is.na(r$shapes$path))
+    r$shapes <- lapply(r$shapes, `[`, keep)
+    r$shapes$path <- number_duplicate_paths(r$shapes$path)  # (as an element can be called `(value)`)
+    r$shapes$table <- match(r$shapes$table, keep)
+    r$struct <- as.character(stats::na.omit(rename(r$struct, intersect(named[!assigned], everywhere))))
+    r$capped <- as.character(stats::na.omit(rename(r$capped)))
+    r$shown <- NULL
+    r
+  })
+}
+
+# The warnings of run `r` of the four `runs` (the baseline's first, 1, or the candidate's, 3) that
+# the other version does not give, as they are (`text`) and as a rule holds them (`held`, see
+# line_keys()). One that differs between the two runs of a version (`noisy`, but none is known to be
+# in a step that fails), also only in its numbers, as a convergence warning that names the gradient,
+# is among them only where both runs of its version give it, but for those numbers, and neither run
+# of the other does.
+lone_warnings <- function(runs, r, noisy) {
+  text <- held <- runs[[r]] %||% character()
+  other <- if (r == 1L) 3:4 else 1:2
+  form <- number_skeleton(text)
+  lone <- !text %in% runs[[other[1L]]]
+  random <- text %in% noisy | form %in% number_skeleton(noisy) | !text %in% runs[[r + 1L]]
+  if (any(random)) {
+    known <- line_keys(runs, NULL)
+    held[random] <- known[[r]]$held[random]
+    bare <- lapply(known, `[[`, "bare")
+    lone[random] <- (held %in% known[[r + 1L]]$held & !bare[[r]] %in% unlist(bare[other]))[random]
+  }
+  k <- which(lone & !duplicated(held))
+  list(text = text[k], held = held[k])
 }
 
 # "changed" when a difference other than `unstable` was found, "unstable" when that is
@@ -1593,16 +1704,20 @@ text_lines <- function(base, cand) {
 # (counted), changed short strings, paths one side lacks (what a longer or shorter
 # vector or table has more of; shape_diff() labels these).
 value_diff <- function(va, vb, tol) {
-  # paths must be unique for the merge; the runner numbers repeated ones
+  # paths must be unique to be matched; the runner numbers repeated ones
   va$path <- number_duplicate_paths(va$path)
   vb$path <- number_duplicate_paths(vb$path)
-  m <- merge(va, vb, by = "path", all = TRUE, suffixes = c(".a", ".b"), sort = FALSE)
-  if (!nrow(m)) {
+  path <- unique(c(va$path, vb$path))
+  if (!length(path)) {
     return(list(n_compared = 0L, n_changed = 0L, n_tiny = 0L, tiny_max_rel = 0,
                 changed = list(), text_changed = list(), only_base = list(), only_cand = list()))
   }
-  in_a <- m$path %in% va$path
-  in_b <- m$path %in% vb$path
+  of_a <- match(path, va$path)
+  of_b <- match(path, vb$path)
+  m <- list(path = path, value.a = va$value[of_a], text.a = va$text[of_a],
+            value.b = vb$value[of_b], text.b = vb$text[of_b])
+  in_a <- !is.na(of_a)
+  in_b <- !is.na(of_b)
   both <- in_a & in_b
   num <- both & is.na(m$text.a) & is.na(m$text.b)
   diff <- abs(m$value.a - m$value.b)
@@ -1622,11 +1737,10 @@ value_diff <- function(va, vb, tol) {
     (as_number == number | (is.finite(number) & abs(as_number - number) <= tol * pmax(abs(number), 1e-12)))
   m$text.a[mixed_a] <- vapply(m$value.a[mixed_a], fmt_num, "")
   m$text.b[mixed_b] <- vapply(m$value.b[mixed_b], fmt_num, "")
-  txt_changed <- both & !says_it & (!is.na(m$text.a) | !is.na(m$text.b)) & !mapply(identical, m$text.a, m$text.b)
-  ord <- order(match(m$path, unique(c(va$path, vb$path))))
-  pick <- function(idx, cols) {
-    idx <- ord[idx[ord]]
-    unname(lapply(idx, function(i) unname(as.list(m[i, cols]))))
+  # (a text in one version only differs: NA is none, and `==` says nothing of it)
+  txt_changed <- both & !says_it & (is.na(m$text.a) != is.na(m$text.b) | (m$text.a != m$text.b) %in% TRUE)
+  pick <- function(rows, cols) {
+    unname(do.call(Map, c(list(function(...) list(...)), unname(lapply(m[cols], `[`, rows)), USE.NAMES = FALSE)))
   }
   list(
     n_compared = sum(num), n_changed = sum(changed), n_tiny = sum(tiny),
@@ -1650,7 +1764,7 @@ value_diff <- function(va, vb, tol) {
 shape_diff <- function(a, b, noisy = character(), elements = character()) {
   rows <- list()
   j <- match(a$path, b$path)
-  sort_of <- function(size) sub("rows$", "row", gsub("[0-9]+", "#", size))
+  sort_of <- function(size) sub("s$", "", gsub("[0-9]+", "#", size))
   # a plain vector of nothing but NA is no other class than the vector it stands for:
   # what its values became says it
   all_na <- function(class) class == "logical (NA)"
@@ -1697,6 +1811,29 @@ shape_diff <- function(a, b, noisy = character(), elements = character()) {
   rows
 }
 
+# The columns that a table has in one version (`a`, the runner's shapes) and not in the other
+# (`b`), of the tables both have. The runner's struct_paths() names a column only where names lead
+# to its table, at most three levels down, and two columns of one name once.
+lost_columns <- function(a, b) {
+  i <- which(!is.na(a$table))  # (a run of an earlier version has no `table`)
+  a$path[i[a$path[a$table[i]] %in% b$path & !a$path[i] %in% b$path]]
+}
+
+# Those of the elements `paths` of one version (`a`, the runner's shapes) that are in an object of
+# which the other (`b`) has noted the class only, as it is of `skip_classes` there: whether it has
+# them as well is not known. Such an object has no names on record (NA), as one over a size cap has
+# none, but nor has it columns or, if it is no table, a size.
+in_skipped <- function(paths, a, b) {
+  if (is.null(b$table)) return(character())
+  known <- !vapply(b$keys, anyNA, NA) | seq_along(b$path) %in% b$table | grepl("^length| x ", b$size)
+  skipped <- intersect(b$path[!known], a$path)
+  if (!length(skipped)) return(character())
+  inside <- vapply(paths, function(p) any(startsWith(p, paste0(rep(skipped, each = 3L), c("$", "@", "[[")))), NA)
+  # (what is in a value that is shown has no name before its own; that value comes last)
+  shown <- if ("(value)" %in% skipped) a$path[-seq_len(match("(value)", a$path))]
+  paths[inside | paths %in% shown]
+}
+
 # The first few of the names only one version has.
 names_text <- function(x, all, max) {
   if (is.null(all)) return("no names")
@@ -1720,24 +1857,35 @@ resized_objects <- function(rows, a, b) {
 
 # The elements of a vector, or of one column of a table, in order, as rows of a run's values
 # `v`: NULL unless all are known and text. `s` are the run's shapes, `path` is where the
-# elements are and `object` the vector or the table itself. They are looked up by their
-# names, or by their places without any. The column that gives the rows of a table their
-# names (row_keys() in the runner) is not among the values: its elements are those names.
+# elements are (see element_paths()) and `object` the vector or the table itself. They are looked
+# up by their names, or by their places without any. The column that gives the rows of a table
+# their names (row_keys() in the runner) is not among the values: its elements are those names.
 elements_in_order <- function(v, s, path, object) {
   i <- match(object, s$path)
   n <- as.numeric(gsub("[^0-9]", "", s$size[i]))
   keys <- s$keys[[i]]
-  at <- sprintf("%s[%s]", if (path == "(value)") "" else path, keys %||% if (n <= nrow(v)) seq_len(n))
-  if (is.null(keys) && n == 1) at <- path
+  at <- element_paths(path, keys %||% if (n <= nrow(v)) seq_len(n))
+  if (is.null(keys) && n == 1 && path == object) at <- path
   if (length(at) != n || anyNA(keys)) return(NULL)  # as over a size cap
   # (of a name that occurs twice, the second is `x[a]#2` and its key `a#2`)
   k <- match(at, sub("\\](#[0-9]+)$", "\\1]", v$path))
   text <- s$class[match(path, s$path)] %in% c("character", "factor", "ordered/factor")
   found <- if (!anyNA(k)) v[k, ] else if (all(is.na(k)) && text && length(keys)) {
-    data.frame(path = NA_character_, value = NA_real_, text = keys, stringsAsFactors = FALSE)
+    # (a missing text is the key `<NA>`)
+    data.frame(path = NA_character_, value = NA_real_, text = replace(keys, keys %in% "<NA>", NA), stringsAsFactors = FALSE)
   }
   if (all(is.na(found$value))) found
 }
+
+# The paths of the elements `i` (names or places) of what is at `path`: `x[3]` of `x`. Of a column
+# that is a matrix or a list, `path` has a mark where they go: `x$m[<mark>,sd]`, `x$l[[<mark>]]`.
+element_paths <- function(path, i) {
+  ends <- strsplit(path, place_mark, fixed = TRUE)[[1L]]
+  if (length(ends) == 2L) paste0(rep(ends[1L], length(i)), i, rep(ends[2L], length(i))) else
+    sprintf("%s[%s]", if (path == "(value)") "" else path, i)
+}
+
+place_mark <- "\001"
 
 # The text of the vectors and table columns in `resized` (from resized_objects()) matched
 # in order, as the lines of the console output are, and not place by place: one element
@@ -1753,13 +1901,21 @@ text_in_order <- function(va, vb, resized, noise) {
               texts = list())
   if (!length(c(resized$vectors, resized$tables))) return(out)
   # the elements numbered by place, by the object they are in (`x[3]` is in `x`, and an only
-  # element is `x`), in the order of the values, which is the same in every session
+  # element is `x`), in the order of the values, which is the same in every session. Those of a
+  # column that is a matrix are in one of its columns, and an only text of each element of one
+  # that is a list is in the list (see element_paths())
+  columns <- unlist(lapply(resized$shapes, function(s) s$path[!is.na(s$table)]))
   by_object <- function(v) {
-    k <- grep("\\[[0-9]+\\]$", v$path)
-    obj <- sub("\\[[0-9]+\\]$", "", v$path[k])
-    only <- which(v$path %in% resized$vectors)
-    obj <- c(ifelse(nzchar(obj), obj, "(value)"), v$path[only])
-    split(c(k, only), factor(obj, unique(obj[order(c(k, only))])))
+    obj <- sub("\\[[0-9]+\\]$", "", v$path)
+    obj <- ifelse(obj == v$path, NA, ifelse(nzchar(obj), obj, "(value)"))
+    for (cell in c("(?<!\\[)(\\[)[0-9]+(,.*\\])$", "(\\[\\[)[0-9]+(\\]\\])$")) {
+      k <- grep(cell, v$path, perl = TRUE)
+      k <- k[sub(cell, "", v$path[k], perl = TRUE) %in% columns]
+      obj[k] <- sub(cell, paste0("\\1", place_mark, "\\2"), v$path[k], perl = TRUE)
+    }
+    only <- v$path %in% resized$vectors
+    obj[only] <- v$path[only]
+    split(seq_along(obj), factor(obj, unique(obj[!is.na(obj)])))
   }
   in_a <- by_object(va)
   in_b <- by_object(vb)
@@ -1798,9 +1954,7 @@ text_in_order <- function(va, vb, resized, noise) {
     if (!any(of %in% c(resized$vectors, resized$tables))) next
     a <- va[in_a[[obj]], ]
     b <- vb[in_b[[obj]], ]
-    by_place <- function(v) {
-      identical(v$path, obj) || identical(v$path, sprintf("%s[%d]", if (obj == "(value)") "" else obj, seq_len(nrow(v))))
-    }
+    by_place <- function(v) identical(v$path, obj) || identical(v$path, element_paths(obj, seq_len(nrow(v))))
     if (nrow(a) == nrow(b) && by_place(a) && by_place(b)) next  # each has a row of its own
     in_place <- all(is.na(c(a$value, b$value))) && by_place(a) && by_place(b)
     if (in_place) {
@@ -1935,10 +2089,19 @@ number_duplicate_paths <- function(paths) {
 # has the same text).
 long_string <- function() "<more than 120 characters>"
 
+# Whether what is at `path` is a package version, or one of several (`x[2]`), by the runner's shapes.
+is_version <- function(path, shapes) {
+  of <- sub("\\[[^[]*\\](#[0-9]+)?$", "", path)
+  any(grepl("numeric_version", shapes$class[shapes$path %in% c(path, if (nzchar(of)) of else "(value)")], fixed = TRUE))
+}
+
 # Differences that are the package's own DESCRIPTION fields: the path's last element
 # is a field of one version's installed DESCRIPTION, and the two sides are that
-# field's values in the two versions (or the field is in only one of them).
-own_metadata <- function(rows, desc_base, desc_cand) {
+# field's values in the two versions. If the field is in only one of them, so is the element,
+# whose value is in the record of that version's run (`runs`: the baseline's and the
+# candidate's, with the paths of the differences). So is, at any path, the package's version
+# as packageVersion() gives it.
+own_metadata <- function(rows, desc_base, desc_cand, runs = NULL) {
   norm <- function(x) if (is.null(x) || is.na(x)) NA_character_ else gsub("\\s+", " ", trimws(x))
   # (a field of more than 120 characters is collected as long_string(); its white space
   # may be laid out otherwise here)
@@ -1946,15 +2109,21 @@ own_metadata <- function(rows, desc_base, desc_cand) {
     identical(norm(shown), norm(field)) || (identical(shown, long_string()) && nchar(norm(field)) > 100L)
   }
   fields <- union(names(desc_base), names(desc_cand))
+  only_in <- function(run, path, field) is_field(run$values$text[match(path, run$values$path)], field)
+  # (3.8.3 where DESCRIPTION has 3.8-3)
+  version <- function(desc) if (!is.null(desc$Version)) as.character(package_version(desc$Version, strict = FALSE))
+  versions <- list(version(desc_base), version(desc_cand))
   vapply(seq_len(nrow(rows)), function(i) {
     path <- rows$path[i]
-    if (is.na(path) || !grepl("[$@]", path)) return(FALSE)
-    f <- sub("^.*[$@]", "", path)
+    if (rows$detail[i] %in% "version" && is_field(rows$base[i], versions[[1L]]) &&
+        is_field(rows$cand[i], versions[[2L]])) return(TRUE)
+    if (is.na(path)) return(FALSE)
+    f <- sub("^.*[$@]", "", path)  # (`Version` alone is in the value that the step shows)
     if (!f %in% fields) return(FALSE)
     switch(rows$kind[i],
       value_moved = is_field(rows$base[i], desc_base[[f]]) && is_field(rows$cand[i], desc_cand[[f]]),
-      field_removed = f %in% names(desc_base) && !f %in% names(desc_cand),
-      field_added = f %in% names(desc_cand) && !f %in% names(desc_base),
+      field_removed = f %in% names(desc_base) && !f %in% names(desc_cand) && only_in(runs[[1L]], path, desc_base[[f]]),
+      field_added = f %in% names(desc_cand) && !f %in% names(desc_base) && only_in(runs[[2L]], path, desc_cand[[f]]),
       FALSE)
   }, logical(1))
 }

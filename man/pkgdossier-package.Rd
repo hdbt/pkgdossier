@@ -11,6 +11,7 @@ Runs the code users learned from a package's released version (its vignettes, he
 \seealso{
 Useful links:
 \itemize{
+  \item \url{https://hdbt.github.io/pkgdossier/}
   \item \url{https://github.com/hdbt/pkgdossier}
   \item Report bugs at \url{https://github.com/hdbt/pkgdossier/issues}
 }

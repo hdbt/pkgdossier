@@ -825,7 +825,7 @@
               "type": "array"
             },
             "text_changed": {
-              "description": "The short strings (also dates, times and factors, as text) that changed, as [path, baseline text, candidate text]; null for a missing one.",
+              "description": "The short strings (also dates, months, times, factors and package versions, as text) that changed, as [path, baseline text, candidate text]; null for a missing one.",
               "type": "array"
             },
             "shape_changed": {
@@ -923,6 +923,10 @@
               "$ref": "#/$defs/noise_side"
             }
           }
+        },
+        "own_metadata": {
+          "description": "How many differences in the package's own DESCRIPTION fields were left out of `differences` and `kinds` (absent when none were). They are still in `values` and `struct`.",
+          "type": "integer"
         },
         "not_repeated": {
           "description": "Why a timed step was not repeated under each version (null when it was): it changes in place an object later steps use or assigns outside its environment, what it changes could not be checked, or a repeat failed or changed such an object. Both versions are then timed by their captured runs.",

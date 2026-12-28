@@ -260,12 +260,22 @@ const BL = D.meta.labels.base, CL = D.meta.labels.cand, PKG = D.meta.pkg;
 const $ = (sel, root = document) => root.querySelector(sel);
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;"}[c]));
 const fmtSec = s => s == null || isNaN(s) ? "–" : s < 0.1 ? Math.round(s * 1000) + " ms" : s < 10 ? s.toFixed(2) + " s" : s.toFixed(1) + " s";
-const fmtNum = v => {
+const fmtNum = (v, digits = 5) => {
   if (v == null || (typeof v === "number" && isNaN(v))) return "NA";
   if (typeof v !== "number") return String(v);
   const a = Math.abs(v);
-  if (a !== 0 && (a < 1e-3 || a >= 1e6)) return v.toExponential(3);
-  return Number(v.toPrecision(5)).toString();
+  if (Number.isInteger(v) && a < 1e9) return String(v); // a count, as long as it is no longer than with an exponent
+  if (a !== 0 && (a < 1e-3 || a >= 1e6)) return v.toExponential(digits - 2);
+  return Number(a < 10 ** digits ? v.toPrecision(digits) : v.toFixed(0)).toString(); // (no 123460 for 123456.7)
+};
+// two numbers that differ, with as many digits as it takes to tell them apart
+const fmtPair = (a, b) => {
+  for (let digits = 5; digits <= 18; digits++) {
+    const pair = [fmtNum(a, digits), fmtNum(b, digits)];
+    // (not one number in two notations, as 1000000 and 1.000e+6; "NA" and "Inf" are none)
+    if (pair[0] !== pair[1] && Number(pair[0]) !== Number(pair[1])) return pair;
+  }
+  return [fmtNum(a), fmtNum(b)];
 };
 // infinite numbers come as the strings "Inf" and "-Inf": no relative change for them
 const fmtRel = (a, b) => {
@@ -273,7 +283,7 @@ const fmtRel = (a, b) => {
   if (!Number.isFinite(a) || !Number.isFinite(b)) return "";
   if (a === 0) return b === 0 ? "0%" : "from 0";
   const r = (b - a) / Math.abs(a) * 100;
-  return (r > 0 ? "+" : "") + (Math.abs(r) < 0.1 ? r.toFixed(3) : r.toFixed(1)) + "%";
+  return (r > 0 ? "+" : "") + (Math.abs(r) < 0.001 ? r.toPrecision(2) : Math.abs(r) < 0.1 ? r.toFixed(3) : r.toFixed(1)) + "%";
 };
 const ratioTxt = r => r == null || !isFinite(r) ? "–" : "×" + (r >= 1 ? r.toFixed(r >= 10 ? 0 : 1) : r.toFixed(2));
 // runs that went at the same time, or came from different calls, give no timing verdict
@@ -390,15 +400,24 @@ const isWhole = st => isUnstable(st) && (!st.noise || noiseSides(st).some(z => z
 // number_skeleton() makes it in R, whose \s leaves the no-break spaces alone
 const skeleton = s => String(s).replace(/[-+]?(?:[0-9]+\.?[0-9]*|\.[0-9]+)(?:[eE][-+]?[0-9]+)?/g, "#")
   .replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "").replace(/[^\S\u00a0\u2007\u202f\ufeff]+/g, " ");
-// The warnings one version gives and the other does not, each once, as compare_runs()
-// labels them: a warning that differs between the two runs of a version, also only in
-// its numbers (a convergence warning that names its gradient), is neither new nor gone.
-const onlyWarnings = (st, mine, other) => {
-  const noisy = new Set(noiseSides(st).flatMap(z => arr(z.warnings)).map(skeleton));
-  return [...new Set(arr(mine))].filter(w => !arr(other).includes(w) && !noisy.has(skeleton(w)));
-};
-const newWarnings = st => onlyWarnings(st, st.warnings?.cand, st.warnings?.base);
-const goneWarnings = st => onlyWarnings(st, st.warnings?.base, st.warnings?.cand);
+// A step that errors, or whose runs disagree on whether it does, is compared no further.
+const isCompared = st => !st.error?.base && !st.error?.cand && !isWhole(st);
+// What differs in a step is counted as compare_runs() has labelled it, in the table of
+// differences: without what differs from run to run, what moved within the tolerance, the
+// package's own metadata, and all that differs in a step that is compared no further.
+const rowsOf = new Map();
+for (const r of arr(D.differences)) {
+  const key = `${r.scenario}\n${r.step}`;
+  if (!rowsOf.has(key)) rowsOf.set(key, []);
+  rowsOf.get(key).push(r);
+}
+const countRows = (sc, st, kind, which = () => true) =>
+  (rowsOf.get(`${sc.id}\n${st.id}`) || []).filter(r => r.kind === kind && which(r)).length;
+const newWarnings = (sc, st) => countRows(sc, st, "warning_new");
+const goneWarnings = (sc, st) => countRows(sc, st, "warning_gone");
+// (a text, a class, a size and names that changed say so in `detail`)
+const movedNumbers = (sc, st) => countRows(sc, st, "value_moved", r => r.detail == null);
+const outputChanged = (sc, st, stream) => countRows(sc, st, "output_changed", r => r.path === stream) > 0;
 // Lines and warnings that differ between a version's two runs are counted by
 // compare_runs() (n_console, n_printed, n_warnings). A comparison made before it
 // counted them gives their forms: a line whose numbers move is one line.
@@ -454,8 +473,9 @@ const imagesTxt = ks => `image${ks.length > 1 ? "s" : ""} ${ks.join(", ")}`;
 
 function scoreScenario(sc) {
   const steps = sc.steps;
-  const prints = steps.filter(s => s.printed_diff);
-  const plots = steps.filter(hasPlot);
+  const compared = steps.filter(isCompared);
+  const prints = compared.filter(s => s.printed_diff);
+  const plots = compared.filter(hasPlot);
   const timed = steps.filter(isTimed);
   const sum = (xs, f) => xs.reduce((a, x) => a + (f(x) || 0), 0);
   return {
@@ -463,14 +483,14 @@ function scoreScenario(sc) {
     errBase: steps.filter(s => s.error?.base).length,
     errCand: steps.filter(s => s.error?.cand).length,
     prints: prints.length,
-    printsChanged: prints.filter(s => !s.printed_same && !s.printed_noise_only).length,
-    numsCompared: sum(steps, s => s.values?.n_compared),
-    numsChanged: sum(steps, s => s.values?.n_changed),
+    printsChanged: prints.filter(s => outputChanged(sc, s, "printed")).length,
+    numsCompared: sum(compared, s => s.values?.n_compared),
+    numsChanged: sum(compared, s => movedNumbers(sc, s)),
     plots: plots.length,
     // as compare_runs() labels them: a drawing that differs between runs is not counted
     plotsChanged: plots.filter(s => arr(s.kinds).includes("plot_changed")).length,
-    newWarn: sum(steps, s => newWarnings(s).length),
-    goneWarn: sum(steps, s => goneWarnings(s).length),
+    newWarn: sum(steps, s => newWarnings(sc, s)),
+    goneWarn: sum(steps, s => goneWarnings(sc, s)),
     tBase: sum(timed, s => s.time.base.elapsed),
     tCand: sum(timed, s => s.time.cand?.elapsed)
   };
@@ -578,7 +598,7 @@ const pairRows = (a, b) => {
   return out;
 };
 
-function numbersBlock(v) {
+function numbersBlock(v, compared) {
   const box = h("div", {class: "block"});
   const shown = 14;
   const rows = arr(v.changed);
@@ -586,11 +606,14 @@ function numbersBlock(v) {
     const tbl = h("div", {class: "nums"});
     const draw = all => {
       let t = `<table><thead><tr><th>Quantity (path in the value)</th><th>${esc(BL)}</th><th>${esc(CL)}</th><th>change</th></tr></thead><tbody>`;
-      for (const [p, a, b] of (all ? rows : rows.slice(0, shown))) t += `<tr><td>${esc(p)}</td><td class="o">${fmtNum(a)}</td><td class="n">${fmtNum(b)}</td><td>${fmtRel(a, b)}</td></tr>`;
+      for (const [p, a, b] of (all ? rows : rows.slice(0, shown))) {
+        const [o, n] = fmtPair(a, b);
+        t += `<tr><td>${esc(p)}</td><td class="o">${o}</td><td class="n">${n}</td><td>${fmtRel(a, b)}</td></tr>`;
+      }
       tbl.innerHTML = t + `</tbody></table>`;
     };
     draw(false);
-    box.append(h("div", {class: "sub"}, `Numbers that changed: ${rows.length} of ${v.n_compared} compared`));
+    box.append(h("div", {class: "sub"}, `Numbers that ${compared ? "changed" : "differ"}: ${rows.length} of ${v.n_compared}${compared ? " compared" : ""}`));
     box.append(tbl);
     if (rows.length > shown) {
       const b = h("button", {class: "more", type: "button"}, `Show all ${rows.length}`);
@@ -598,7 +621,7 @@ function numbersBlock(v) {
       box.append(b);
     }
   } else if (v.n_compared) {
-    box.append(h("div", {class: "sub"}, `All ${v.n_compared} compared numbers are unchanged`));
+    box.append(h("div", {class: "sub"}, `All ${v.n_compared} ${compared ? "compared " : ""}numbers are unchanged`));
   }
   if (v.n_tiny) box.append(h("p", {class: "note"}, `${v.n_tiny} more differ by less than the tolerance (largest ${(v.tiny_max_rel * 100).toPrecision(2)}%), counted as unchanged.`));
   if (v.n_unstable) box.append(h("p", {class: "note"}, `${v.n_unstable} value${v.n_unstable > 1 ? "s differ" : " differs"} between the two runs of one version and ${v.n_unstable > 1 ? "are" : "is"} not compared.`));
@@ -625,21 +648,30 @@ function numbersBlock(v) {
   return box;
 }
 
-function stepChips(st) {
+function stepChips(sc, st) {
   const c = [];
   if (isUnstable(st)) c.push(`<span class="chip unstable">differs between runs</span>`);
   if (st.error?.base) c.push(`<span class="chip error">error in ${esc(BL)}</span>`);
   if (st.error?.cand) c.push(`<span class="chip error">error in ${esc(CL)}</span>`);
-  if (st.printed_diff) c.push(st.printed_same ? `<span class="chip">output unchanged</span>` :
-    st.printed_noise_only ? `<span class="chip">printed lines differ between runs only</span>` :
-    st.printed_digits_only ? `<span class="chip">printed digits within tolerance</span>` : `<span class="chip changed">output changed</span>`);
-  if (st.transcript_diff) c.push(st.transcript_noise_only ? `<span class="chip">console lines differ between runs only</span>` :
-    st.transcript_digits_only ? `<span class="chip">console digits within tolerance</span>` : `<span class="chip changed">console changed</span>`);
-  if (st.values?.n_changed) c.push(`<span class="chip changed">${st.values.n_changed} numbers changed</span>`);
-  const nf = arr(st.struct?.only_base).length; if (nf) c.push(`<span class="chip error">${nf} element${nf > 1 ? "s" : ""} removed</span>`);
-  const na = arr(st.struct?.only_cand).length; if (na) c.push(`<span class="chip">${na} element${na > 1 ? "s" : ""} added</span>`);
-  const nw = newWarnings(st).length; if (nw) c.push(`<span class="chip warn">${nw} new warning${nw > 1 ? "s" : ""}</span>`);
-  const gw = goneWarnings(st).length; if (gw) c.push(`<span class="chip">${gw} warning${gw > 1 ? "s" : ""} gone</span>`);
+  if (st.printed_diff && st.printed_same && isCompared(st)) c.push(`<span class="chip">output unchanged</span>`);
+  if (outputChanged(sc, st, "printed")) c.push(`<span class="chip changed">output changed</span>`);
+  if (st.printed_noise_only) c.push(`<span class="chip">printed lines differ between runs only</span>`);
+  if (st.printed_digits_only) c.push(`<span class="chip">printed digits within tolerance</span>`);
+  if (outputChanged(sc, st, "console")) c.push(`<span class="chip changed">console changed</span>`);
+  if (st.transcript_noise_only) c.push(`<span class="chip">console lines differ between runs only</span>`);
+  if (st.transcript_digits_only) c.push(`<span class="chip">console digits within tolerance</span>`);
+  const nn = movedNumbers(sc, st); if (nn) c.push(`<span class="chip changed">${nn} number${nn > 1 ? "s" : ""} changed</span>`);
+  // (of a value that is no number, `detail` says what of it changed)
+  const other = {text: ["text", "texts"], version: ["version", "versions"], class: ["class", "classes"],
+                 size: ["size", "sizes"], names: ["set of names", "sets of names"]};
+  for (const [what, words] of Object.entries(other)) {
+    const no = countRows(sc, st, "value_moved", r => r.detail === what); if (no) c.push(`<span class="chip changed">${no} ${words[no > 1 ? 1 : 0]} changed</span>`);
+  }
+  const nc = countRows(sc, st, "condition_class_changed"); if (nc) c.push(`<span class="chip changed">${nc} condition class${nc > 1 ? "es" : ""} changed</span>`);
+  const nf = countRows(sc, st, "field_removed"); if (nf) c.push(`<span class="chip error">${nf} element${nf > 1 ? "s" : ""} removed</span>`);
+  const na = countRows(sc, st, "field_added"); if (na) c.push(`<span class="chip">${na} element${na > 1 ? "s" : ""} added</span>`);
+  const nw = newWarnings(sc, st); if (nw) c.push(`<span class="chip warn">${nw} new warning${nw > 1 ? "s" : ""}</span>`);
+  const gw = goneWarnings(sc, st); if (gw) c.push(`<span class="chip">${gw} warning${gw > 1 ? "s" : ""} gone</span>`);
   if (st.time?.cand && st.time?.base) {
     if (st.time.base.elapsed > 0.02 || st.time.cand.elapsed > 0.02) c.push(`<span class="chip ${timeCls(st)}">${fmtSec(st.time.base.elapsed)} → ${fmtSec(st.time.cand.elapsed)}</span>`);
   }
@@ -647,7 +679,7 @@ function stepChips(st) {
 }
 function stepBlock(sc, st) {
   const d = h("details", {class: "step", id: `${sc.id}-${st.id}`});
-  d.append(h("summary", {}, `<span class="step-label">${esc(st.label)}</span><span class="chips">${stepChips(st)}</span>`));
+  d.append(h("summary", {}, `<span class="step-label">${esc(st.label)}</span><span class="chips">${stepChips(sc, st)}</span>`));
   const body = h("div", {class: "step-body"});
   body.append(h("pre", {class: "code"}, esc(st.code)));
   if (arr(st.kinds).length) body.append(h("div", {class: "counts"}, arr(st.kinds).map(kindBadge).join("")));
@@ -666,6 +698,7 @@ function stepBlock(sc, st) {
     body.append(h("div", {class: "sub"}, "Errors"));
     const cls = side => arr(st.error_class?.[side]).length ? ` [${arr(st.error_class[side]).join("/")}]` : "";
     body.append(diffTable(pairRows(st.error.base ? [st.error.base + cls("base")] : [], st.error.cand ? [st.error.cand + cls("cand")] : [])));
+    body.append(h("p", {class: "note"}, "A step that errors is compared no further: what else differs in it is shown here, but not counted."));
   }
   const tb = arr(st.transcript?.base), tc = arr(st.transcript?.cand);
   if (tb.length || tc.length) {
@@ -681,14 +714,18 @@ function stepBlock(sc, st) {
     body.append(h("div", {class: "sub"}, st.printed_same ? "Printed value (identical)" : "Printed value"));
     body.append(diffTable(st.printed_diff));
   }
-  if (st.values) body.append(numbersBlock(st.values));
+  if (st.own_metadata) body.append(h("p", {class: "note"}, `${st.own_metadata} difference${st.own_metadata > 1 ? "s" : ""} in ${esc(PKG)}'s own DESCRIPTION fields (Version, Packaged, ...) ${st.own_metadata > 1 ? "are" : "is"} shown here, but not counted.`));
+  if (st.values) body.append(numbersBlock(st.values, isCompared(st)));
   if (st.struct && (arr(st.struct.only_base).length || arr(st.struct.only_cand).length)) {
     const li = xs => arr(xs).map(p => `<li><code>${esc(p)}</code></li>`).join("") || "<li>none</li>";
     body.append(h("div", {class: "sub"}, "Elements of the value (what code reading x$… relies on)"));
     body.append(h("div", {class: "cols"}, `<div><div class="h-old">Only in ${esc(BL)}</div><ul>${li(st.struct.only_base)}</ul></div><div><div class="h-new">Only in ${esc(CL)}</div><ul>${li(st.struct.only_cand)}</ul></div>`));
   }
   const cap = [...new Set([...arr(st.capped?.base), ...arr(st.capped?.cand)])];
-  if (cap.length) body.append(h("p", {class: "note"}, `Elements not compared because of the size caps: ${cap.map(esc).join("; ")}.`));
+  if (cap.length) {
+    const more = cap.length > 10 ? `; and ${cap.length - 10} more` : "";
+    body.append(h("p", {class: "note"}, `Values not compared: ${cap.slice(0, 10).map(esc).join("; ")}${more}.`));
+  }
   if (hasPlot(st)) body.append(h("p", {class: "note"}, `This step draws a plot: <a href="#${esc(sc.id)}-${esc(st.id)}-plot">see it below</a>.`));
   d.append(body);
   return d;

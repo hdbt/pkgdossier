@@ -329,7 +329,8 @@ test_that("the runner flattens values, keys rows, walks S4 and reports caps", {
   expect_equal(e$struct_paths(list(d = df, l = list(k = 1)), "", character()),
                c("d", "d$id", "d$v", "l", "l$k"))
   expect_equal(e$struct_paths(data.frame(), "o", character()), character())
-  expect_equal(e$assigned_names("x <- 1\ny = 2\nz[1] <- 3\nprint(x)"), c("x", "y"))
+  # (a part of an object that is assigned changes the object)
+  expect_equal(e$assigned_names("x <- 1\ny = 2\nz[1] <- 3\nprint(x)\nnames(d$v) <- 'a'\nif (TRUE) u <- 1"), c("x", "y", "z", "d"))
 })
 
 test_that("repeated element names give distinct paths and no false changes", {
@@ -480,6 +481,94 @@ test_that("paths that change from run to run are masked", {
   expect_equal(e$mask_volatile(c('[1] "file20e8538bf05f.csv"   "x.rds"', '[1] "file212e208df6ea9.csv"  "x.rds"',
                                  "  kept    as   is"), a),
                c('[1] "<tempfile>.csv" "x.rds"', '[1] "<tempfile>.csv" "x.rds"', "  kept    as   is"))
+  # names can hold such paths, too, as sapply() makes them; the second temporary file of an object has a number in them all
+  run <- function(code, ...) {
+    e$capture_step(pkgdossier:::new_step("n", "run", code, values = TRUE), new.env(), file.path(out, "plots"), "n", c(a, ...))
+  }
+  r <- run(c("files <- c(tempfile(fileext = '.csv'), tempfile(fileext = '.csv'))",
+             "x <- sapply(files, function(f) list(n = 1, v = 1:300), simplify = FALSE)",
+             "m <- matrix(1:4, 2, dimnames = list(files, c('a', 'b')))"))
+  tmp <- c("<tempdir>/<tempfile>.csv", "<tempdir>/<tempfile>#2.csv")
+  below <- sprintf("x$%s%s", rep(tmp, each = 3L), c("", "$n", "$v"))
+  expect_equal(r$values$path, c("files[1]", "files[2]", sprintf("x$%s$n", tmp), sprintf("m[%s,%s]", rep(tmp, each = 2L), c("a", "b"))))
+  expect_equal(r$shapes$path, c("files", "x", below, "m"))
+  expect_equal(r$shapes$keys[[2L]], tmp)
+  expect_equal(r$struct, below)
+  expect_equal(r$capped, sprintf("x$%s$v: vector of length 300 (cap 200)", tmp))
+  # so what each version reads from its own library is compared
+  read <- function(lib, b) {
+    run(sprintf("x <- sapply(c('%s/a.csv', '%s/b.csv'), function(f) c(v = if (endsWith(f, 'b.csv')) %s else 1), simplify = FALSE)",
+                lib, lib, b), lib = lib)
+  }
+  other <- normalizePath(withr::local_tempdir("lib-"), winslash = "/")
+  d <- pkgdossier:::compare_step(read(lib, 2), NULL, read(other, 5), NULL, list(tol = 1e-4, min_time = 0.03, png = FALSE))$diffs
+  expect_equal(paste(d$path, d$base, d$cand), "x$<library>/b.csv[v] 2 5")
+  # and what is below a file is that of this file, whatever the other one has lost
+  two <- function(first) {
+    run(sprintf(paste0("x <- stats::setNames(list(data.frame(a = 1:2%s), data.frame(a = 5:6, b = 7:8)), ",
+                       "c(tempfile(fileext = '.csv'), tempfile(fileext = '.csv')))"), first))
+  }
+  d <- pkgdossier:::compare_step(two(", b = 3:4"), two(", b = 3:4"), two(""), two(""),
+                                 list(tol = 1e-4, min_time = 0.03, png = FALSE))$diffs
+  expect_equal(paste(d$kind, d$path), paste0("field_removed x$", tmp[1L], "$b"))
+  # what only looks like an address or a temporary file is a name like others, and one ends where the path goes on
+  named <- function(names) {
+    r <- run(sprintf("x <- stats::setNames(1:%d, %s)", length(names), paste(deparse(names), collapse = "")))
+    sub("^x\\[(.*)\\]$", "\\1", r$values$path)
+  }
+  temp <- function(names) paste0(normalizePath(tempdir(), winslash = "/"), "/", names)
+  own <- c("0x0001F600", "file20240101.csv", "kg/m2")
+  expect_equal(named(own), own)
+  expect_equal(named(c("0x55e7ad2f3268", "a", "0x55e7ad2f3999")), c("0x<address>", "a", "0x<address>#2"))
+  own <- c("file20240101.csv", "image20240101.png", "log_202401011230.txt", "sample12345.csv", "ENSG00000141510.txt", "facade.csv",
+           "a.csv|100001", "a.csv@decade")
+  expect_equal(named(temp(own)), paste0("<tempdir>/", own))
+  expect_equal(named(temp(c("file1a2b3c4d5e.csv", "cache1a2b3c4d5e|100001", "file1a2b3c4d5e.csv|2", "x_2024-01-01-1a2b3c4d5e/a.csv"))),
+               paste0("<tempdir>/<tempfile>", c(".csv", "|100001", ".csv|2", "#2/a.csv")))
+  r <- run(sprintf("x <- stats::setNames(list(data.frame(id = c('100001', '100002'), v = 1:2)), '%s')", temp("a.csv")))
+  expect_equal(r$values$path, sprintf("x$<tempdir>/a.csv$v[%s]", c("100001", "100002")))
+  # files are counted for each object and ending, so that what loses one renames no other
+  files <- function(codes) {
+    d <- lapply(codes, function(code) run(c("f <- function(ending) tempfile(fileext = ending)", code)))
+    d <- pkgdossier:::compare_step(d[[1L]], d[[1L]], d[[2L]], d[[2L]], list(tol = 1e-4, min_time = 0.03, png = FALSE))$diffs
+    paste(d$kind, d$path)
+  }
+  expect_equal(files(c("x <- stats::setNames(list(list(n = 1), list(n = 2)), c(f('.csv'), f('.json')))",
+                       "x <- stats::setNames(list(list(n = 2)), f('.json'))")),
+               paste0("field_removed x$<tempdir>/<tempfile>.csv", c("", "$n")))
+  d <- files(c("i <- stats::setNames(1:2, c(f(''), f(''))); x <- stats::setNames(list(1, 2), c(f(''), f('')))",
+               "i <- 1:2; x <- stats::setNames(list(1, 2), c(f(''), f('')))"))
+  expect_true(length(d) > 0L && !any(grepl(" x", d, fixed = TRUE)))
+  # the names of an object say which file is the second, also where a path lacks the first
+  r <- run(c("files <- replicate(3, tempfile())", "x <- stats::setNames(list(1, list(n = 2), 3), files)",
+             "d <- data.frame(id = c('a', 'b', 'b'), file = files[c(1, 1, 2)], v = 1:3)", "d$l <- list(1, 2, list(n = 3))",
+             "m <- matrix(1:4, 2, dimnames = list(files[2:3], files[1:2]))"))
+  tmp <- paste0("<tempdir>/<tempfile>", c("", "#2", "#3"))
+  of <- function(object) r$shapes$keys[[match(object, r$shapes$path)]]
+  expect_equal(of("x"), tmp)
+  expect_true(all(c("x", paste0("x$", tmp[2L])) %in% r$shapes$path))
+  expect_equal(grep("^x", r$values$path, value = TRUE), paste0("x$", tmp, c("", "$n", "")))
+  expect_equal(of("d"), paste0(c("a|", "b|", "b|"), tmp[c(1L, 1L, 2L)]))
+  expect_equal(grep("^d[$]v", r$values$path, value = TRUE), sprintf("d$v[%s]", of("d")))
+  expect_equal(of("m"), c(sprintf("[%s,]", tmp[1:2]), sprintf("[,%s]", tmp[1:2])))
+  expect_equal(grep("^m", r$values$path, value = TRUE), sprintf("m[%s,%s]", rep(tmp[1:2], each = 2L), tmp[1:2]))
+  # a comma ends a file's name, and one that has a day in it is masked as a whole
+  r <- run("m <- matrix(1:4, 2, dimnames = list(file.path(tempdir(), c('a.csv', 'b.csv')), c('1a2b3c4', '5d6e7f8')))")
+  expect_equal(r$values$path, sprintf("m[<tempdir>/%s.csv,%s]", rep(c("a", "b"), each = 2L), c("1a2b3c4", "5d6e7f8")))
+  expect_equal(e$mask_volatile(temp(c("report_20240101_1a2b3c4d5e.csv", "20240101-101112-1a2b3c.csv", "a_20240101.csv")), a),
+               rep("<tempdir>/<tempfile>.csv", 3L))
+  # not what follows a day and differs between the versions
+  own <- c("s_20240101_north_100001.csv", "s_20240101_south_100001.csv", "s_20240101_decade.csv", "s_20240101_v2_654321.csv")
+  expect_equal(e$mask_volatile(temp(own), a), paste0("<tempdir>/<tempfile>", substring(own, 11L)))
+  # nor does a column of a table that has other names rename those of the next one
+  tables <- function(name) sprintf(paste0("d <- data.frame(id = c('a', 'b')); d$m <- matrix(1:4, 2, dimnames = list(NULL, c(%s, 'z'))); ",
+                                          "d$n <- matrix(1:4, 2, dimnames = list(NULL, c(f(''), 'z')))"), name)
+  expect_false(any(grepl("d$n", files(c(tables("f('')"), tables("'q'"))), fixed = TRUE)))
+  # a file in the name of a row and one in that of a column are the same in the names of a matrix and in those of its cells
+  r <- run("m <- matrix(1:4, 2, dimnames = list(paste0(c('a,', 'b,'), replicate(2, tempfile())), replicate(2, tempfile())))")
+  keys <- r$shapes$keys[[1L]]
+  cells <- outer(sub(",]$", "", keys[1:2]), sub("^\\[", "", keys[3:4]), paste0)
+  expect_setequal(r$values$path, paste0("m", cells))
 })
 
 test_that("system.time() output and the host session's temporary folder do not vary", {
@@ -587,6 +676,141 @@ test_that("error = TRUE chunks run on and show their errors as output", {
   expect_equal(new_crash$diffs$kind, "error_new")
   expect_equal(pkgdossier:::compare_step(timeout, NULL, plain, NULL, opts)$status, "error_fixed")
   expect_equal(pkgdossier:::compare_step(crash, NULL, timeout, NULL, opts)$status, "error_both")
+})
+
+test_that("the values a step shows are compared by the expressions that show them", {
+  cap <- recorder()
+  opts <- list(tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_timings = 5L, png = FALSE)
+  # what is reported of the values when the code goes from `base` to `cand`
+  moved <- function(base, cand) {
+    runs <- lapply(c(base, cand), cap)
+    s <- pkgdossier:::compare_step(runs[[1L]], runs[[1L]], runs[[2L]], runs[[2L]], opts)
+    d <- s$diffs[s$diffs$kind != "output_changed", ]
+    trimws(sprintf("%s %s %s", d$kind, d$path, ifelse(is.na(d$base), "", paste(d$base, "->", d$cand))))
+  }
+  # a function that is called for what it does gives a value that one version shows and the other does not
+  step <- function(value, a = 1) sprintf("f <- function() %s\nf()\nlist(a = %s, b = 2)\ndata.frame(id = 1:2)", value, a)
+  for (value in c("NULL", "TRUE", "list(k = 1)", "data.frame(k = 1:2)")) {
+    hidden <- sprintf("invisible(%s)", value)
+    path <- if (value == "NULL") "#1$a" else "#2$a"
+    expect_equal(moved(step(value), step(hidden)), character(), label = value)
+    expect_equal(moved(step(hidden), step(value)), character(), label = value)
+    expect_equal(moved(step(value), step(hidden, 5)), paste("value_moved", path, "1 -> 5"))
+    expect_equal(moved(step(hidden), step(value, 5)), paste("value_moved", path, "1 -> 5"))
+  }
+  # what replaces a NULL is told, and leaves the others their places
+  expect_equal(moved(step("NULL"), step("3", 5)), c("value_moved #2$a 1 -> 5", "value_moved #1 NULL -> numeric"))
+  # an only value has no number, whatever is NULL beside it, and is what a print method is known by
+  one <- function(a, last = "NULL") sprintf("NULL\nstructure(list(a = %s), class = 'fit')\n%s", a, last)
+  expect_equal(moved(one(1), one(5)), "value_moved a 1 -> 5")
+  expect_equal(moved("1:3\nNULL", "1:4\nNULL"), "value_moved (value) length 3 -> length 4")
+  expect_equal(cap(one(1))$class, "fit")
+  expect_null(cap("NULL")$class)
+  s7 <- "structure(list(), class = c('pt', 'S7_object'), S7_class = structure(list(), properties = list(a = 1)), a = %s)"
+  expect_equal(moved(sprintf(s7, 1), sprintf(s7, 5)), "value_moved a 1 -> 5")
+  # nor has it if an element of it is called as such a value is, or an object of the step as one with a number
+  expect_equal(moved("list(`(value)` = 1, b = 2)", "list(`(value)` = 5, b = 2)"), "value_moved (value) 1 -> 5")
+  expect_equal(moved("list(`(value)` = 1:2)", "list(`(value)` = 1:3)"), "value_moved (value)#2 length 2 -> length 3")
+  expect_equal(moved("`#1` <- 1\n2", "`#1` <- 4\n5"), c("value_moved #1 1 -> 4", "value_moved (value) 2 -> 5"))
+  # (when one expression on a line stops, those after it are not run)
+  line <- function(first, a) sprintf("f <- function() %s\nf(); 1\nlist(a = %s)", first, a)
+  expect_equal(moved(line("stop('no')", 1), line("7", 5)), "value_moved #3$a 1 -> 5")
+  # (one that is not shown counts, too)
+  first <- function(value, a) sprintf("f <- function() %s\nf(); list(a = %s)", value, a)
+  expect_equal(moved(first("invisible(1)", 1), first("1", 5)), "value_moved #2$a 1 -> 5")
+  # a value that is an object of the step is compared once, by the name of that, if both versions show it
+  expect_equal(moved("x <- list(a = 1)\nx", "x <- list(a = 5)\nx"), "value_moved x$a 1 -> 5")
+  expect_equal(moved("x <- list(a = 1, b = 2)\nx", "x <- list(a = 1)\nx"), "field_removed x$b")
+  # read as deeply as what is shown
+  deep <- function(d) sprintf("x <- list(a = list(b = list(c = list(d = %s))))\nx", d)
+  expect_equal(moved(deep(1), deep(5)), "value_moved x$a$b$c$d 1 -> 5")
+  # and leaves the columns of the others in their tables
+  beside <- function(columns) sprintf("x <- data.frame(id = 1:2)\nx\nlist(data.frame(%s))", columns)
+  expect_equal(moved(beside("id = 1:2, v = 1"), beside("id = 1:2")), "field_removed #2[[1]]$v")
+  # an object that a step changes in part is one of its objects (`assign()` stands for an earlier step here)
+  part <- function(does) paste0("assign('d', data.frame(id = c('a', 'b'), n = 1:2))\n", does)
+  expect_equal(moved(part("d$fit <- c(1, 2)"), part("d$fit <- c(1, 5)")), "value_moved d$fit[b] 2 -> 5")
+  expect_equal(moved(part("d[2, 'n'] <- 3; d"), part("d[2, 'n'] <- 5; d")), "value_moved d$n[b] 3 -> 5")
+  expect_equal(moved(part("names(d)[2] <- 'k'"), part("names(d)[2] <- 'l'")), c("field_removed d$k", "field_added d$l"))
+  rows <- function(n) sprintf("x <- data.frame(id = 1:2)\nf <- function(d) d[seq_len(%d), , drop = FALSE]\nf(x)", n)
+  expect_equal(moved(rows(1), rows(2)), "value_moved (value) 1 row -> 2 rows")
+  expect_equal(moved(rows(2), rows(1)), "value_moved (value) 2 rows -> 1 row")
+  # an element with the name of an object of the step is that of the value
+  named <- function(columns) sprintf("a <- 1\ndata.frame(id = 1:2, %s, check.names = FALSE)", columns)
+  expect_equal(moved(named("a = 1:2"), named("b = 1")), c("field_removed #1$a", "field_added #1$b"))
+  expect_equal(moved(named("a = 1:2, a = 3:4"), named("a = 1:2")), "field_removed #1$a#2")
+  fit <- function(class) sprintf("a <- 1\nstructure(list(a = 2), class = '%s')", class)
+  expect_equal(moved(fit("mine"), fit("lm")), "value_moved #1 mine -> lm")
+  # nor does a value of a class that is skipped keep the elements of an object from being compared
+  skipped <- function(class, old) sprintf("structure(list(a = 1), class = '%s')\nx <- list(a = 1%s)", class, old)
+  expect_equal(moved(skipped("mine", ", old = 2"), skipped("lm", "")), c("value_moved (value) mine -> lm", "field_removed x$old"))
+  # what the size caps leave out is told by these names, too
+  capped <- function(code) unique(unlist(pkgdossier:::compare_step(cap(code), NULL, cap(code), NULL, opts)$capped))
+  expect_equal(capped("1:300"), "(value): vector of length 300 (cap 200)")
+  expect_equal(capped("NULL\n1\nlist(k = 1:300)"), "#2$k: vector of length 300 (cap 200)")
+})
+
+test_that("a step's values are known by their expressions with an older evaluate, too", {
+  # the library of deps_snapshot() can hold one. Before 1.0.0 its source handler gets the first of
+  # the expressions beside the text of the code, and before 0.24.0 the text alone
+  cap <- recorder()
+  new_handler <- evaluate::new_output_handler
+  shown_with <- function(old, code) {
+    testthat::local_mocked_bindings(.package = "evaluate",
+      new_output_handler = function(source = identity, ...) new_handler(source = old(source), ...))
+    r <- cap(code)
+    list(r$shown$at, r$values$value, r$transcript)
+  }
+  first <- function(f) function(src, expr) f(src, if (length(expr)) expr[[1L]])
+  none <- function(f) function(src) f(src)
+  for (code in c("f <- function() stop('no')\nlist(a = 1); list(a = 2)\n# no code\nf(); 1\nlist(a = 3)",
+                 "1 +\n  2; if (TRUE) {\n  4\n}\n5", "x <- 'caf\u00e9'; x; nchar(x)\n'\u4e2d'")) {
+    now <- shown_with(identity, code)
+    expect_equal(now[[1L]], switch(substr(code, 1, 1), f = c(2L, 3L, 6L), `1` = 1:3, x = 2:4), label = code)
+    expect_equal(shown_with(first, code), now, label = code)
+    expect_equal(shown_with(none, code), now, label = code)
+  }
+})
+
+test_that("a function that calls itself without end is an error of the step", {
+  skip_on_cran()  # (how R stops at it depends on the size of the stack)
+  cap <- recorder()
+  runner <- environment(cap)$e
+  code <- "f <- function(x) f(x + 1)\nf(1)"
+  r <- cap(code, expect = FALSE)
+  expect_true(nzchar(r$error))
+  expect_true("error" %in% r$error_class)  # (of a class of its own from R 4.2 on, at which evaluate() stops)
+  r <- cap(code)
+  expect_null(r$error)
+  expect_length(r$shown_errors, 1L)
+  expect_match(r$transcript, "^Error: ", all = FALSE)
+  # and leaves nothing behind that the next step would meet
+  expect_equal(cap("1 + 1")$printed, "[1] 2")
+  # an evaluate before 1.0.0 says nothing of it, but R's last error message does
+  told <- function(message, res = list("a"), version = "0.23") {
+    try(stop(message, call. = FALSE), silent = TRUE)
+    runner$silent_overflow(res, package_version(version))
+  }
+  for (text in runner$overflow_texts) expect_equal(conditionMessage(told(text)[[1L]]), text)
+  expect_null(told(runner$overflow_texts[1L], version = "1.0.0"))
+  expect_null(told(runner$overflow_texts[1L], res = list(simpleError("no"))))
+  expect_null(told("no"))
+  # (R's text can have other bytes than the session's, and so can that of any other error)
+  expect_equal(runner$ascii_only("Knotenstack-\xdcberlauf"), runner$ascii_only("Knotenstack-\u00dcberlauf"))
+  expect_null(told("M\xfcller"))
+  expect_equal(cap("1 + 1")$printed, "[1] 2")
+})
+
+test_that("an argument without a default can be a step's value", {
+  cap <- recorder()
+  for (code in c("quote(expr = )", "formals(function(a, b = 2) a)$a", "x <- quote(expr = )", "x <- quote(expr = )\ny <- 2",
+                 "x <- formals(function(a, b = 2) a)", "x <- 2\nquote(expr = )")) {
+    r <- cap(code, expect = FALSE)
+    expect_null(r$error, label = code)
+    expect_true(any(r$shapes$class == "name"), label = code)
+  }
+  expect_equal(cap("x <- quote(expr = )\ny <- 2")$values$path, "y")
+  expect_equal(cap("x <- formals(function(a, b = 2) a)")$struct, c("x$a", "x$b"))
 })
 
 test_that("a message of several strings, or of none, is recorded as one text", {

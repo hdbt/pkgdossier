@@ -44,7 +44,8 @@ path below the object (\verb{*$summary$se} for both \code{m1$summary$se} and
 \code{m2$summary$se}) are one change, with columns \code{n} (occurrences), \code{steps}
 (number of steps) and \code{where} (the first few \code{scenario/step}); \code{scenario}, \code{step}
 and \code{lines} are those of the first occurrence. A new field in a model object, found
-in every step that holds such an object, is then one row.}
+in every step that holds such an object, is then one row. Equal changes in several
+columns of a table that a step shows, as in \code{est[age]} and \code{se[age]}, stay one row each.}
 }
 \value{
 A data frame with one row per difference, most severe first: \code{scenario},
