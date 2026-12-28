@@ -202,6 +202,18 @@ test_that("text that is not ASCII is told as it is, and as fast", {
   expect_equal(d$lines, "- a\n+ b")
 })
 
+test_that("the unit of a time is known beside letters that are not ASCII, and as one itself", {
+  told <- function(line, unit = "s") {
+    took <- function(s) c("a", sprintf(line, 1:2, s, unit))
+    changes("a", took(c("0.51", "0.40")), "a", took(c("0.62", "0.40")))$lines[2L]
+  }
+  # (both are times then, though the second is the same in both runs)
+  for (unit in c("s", "ms", "\u00b5s", "\u03bcs", "min")) {
+    expect_equal(told("Sch\u00e4tzung %d: %s %s", unit), sprintf("+ Sch\u00e4tzung 1: <number> %1$s\n+ Sch\u00e4tzung 2: <number> %1$s", unit))
+  }
+  expect_match(told("Sch\u00e4tzung %d: %s %s", "\u00b5m"), "2: 0.40 \u00b5m", fixed = TRUE)
+})
+
 test_that("a number that differs from run to run is no part of a rule, the others in its line are", {
   took <- function(s, n = 10) c("fit", sprintf("%d rows in %s s", n, s))
   for (base in list("fit", c("fit", "10 rows"))) {
@@ -260,6 +272,148 @@ test_that("a number that differs from run to run is no part of a rule, the other
   expect_false(accepts(rules, fails("0.3", "stopped"), took("0.3"), fails("0.4", "stopped"), took("0.4")))
   expect_false(accepts(rules, fails("0.3", row = 8), took("0.3"), fails("0.4", row = 8), took("0.4")))
   expect_false(accepts(rules_for(changes(fails("0.12"), "1")), fails("0.3"), "1"))
+})
+
+test_that("nor is it part of the rule for a new error, or for a warning that is new or gone", {
+  fails <- function(s, row = 7) list(error = sprintf("failed in row %d after %s s", row, s), error_class = "simpleError")
+  warns <- function(s, row = 7) {
+    if (length(s)) list(warnings = sprintf("row %d took %s s", row, s), warning_classes = list("simpleWarning"))
+    else character()
+  }
+  only <- function(d) d[d$kind != "unstable", ]
+  for (kind in c("error_new", "warning_new", "warning_gone")) {
+    step <- if (kind == "error_new") fails else warns
+    read <- function(...) {
+      two <- list(step(...), character())
+      if (kind == "warning_gone") rev(two) else two
+    }
+    seen <- function(first, second, ...) {
+      one <- read(first, ...)
+      two <- read(second, ...)
+      only(changes(one[[2L]], one[[1L]], two[[2L]], two[[1L]]))
+    }
+    d <- seen("0.12", "0.15")
+    expect_equal(d$kind, kind)
+    expect_match(d$lines, "^[-+] .*row 7 .*<number> s$", label = kind)
+    for (by in list(rules_for(d), d, read_elsewhere(rules_for(d)))) {
+      expect_true(accept_all(by, seen("3.1", "2.9")), label = kind)
+      expect_true(accept_all(by, seen("3.1", "3.1")), label = kind)  # runs that agree
+      expect_false(accept_all(by, seen("3.1", "2.9", row = 8)), label = kind)
+      expect_false(accept_all(by, seen("3.1", "3.1", row = 8)), label = kind)
+    }
+  }
+  # by hand, also as it is written in a rule
+  by <- data.frame(kind = "error_new", scenario = "", step = "", path = "", cand = "failed in row 7 after <number> s")
+  for (cand in c(by$cand, "failed in row 7 after * s")) {
+    expect_true(accept_all(transform(by, cand = cand), only(changes("1", fails("3.1"), "1", fails("2.9")))))
+    expect_false(accept_all(transform(by, cand = cand), only(changes("1", fails("3.1", 8), "1", fails("2.9", 8)))))
+  }
+  # numbers that are the same in every run are compared letter by letter, whatever `tol` is
+  rule <- rules_for(changes("1", fails("1.5")))
+  expect_equal(c(accepts(rule, "1", fails("1.5")), accepts(rule, "1", fails("1.50001"))), c(TRUE, FALSE))
+  rule <- rules_for(changes("1", fails("0.12", 20240101), "1", fails("0.15", 20240101)))
+  later <- function(row) accept_all(rule, only(changes("1", fails("3.1", row), "1", fails("2.9", row))))
+  expect_equal(c(later(20240101), later(20240102)), c(TRUE, FALSE))
+  # and those that differ in their last digits only are other numbers, too
+  expect_equal(changes("1", fails("1234.56789"), "1", fails("1234.56791"))$lines[2L], "+ failed in row 7 after <number> s")
+  # a message of several lines with a wildcard in it is no pattern of the user's
+  chains <- function(s, more = "") {
+    list(error = sprintf("Fit failed:\n* %s2 of 4 chains stopped\n* see `?stan` (%s s)", more, s), error_class = "simpleError")
+  }
+  rule <- rules_for(changes("1", chains("0.12"), "1", chains("0.15")))
+  expect_match(utils::read.csv(rule)$cand, "* see `?stan` (<number> s)", fixed = TRUE, all = FALSE)
+  later <- function(...) accept_all(rule, only(changes("1", chains(...), "1", chains("0.15", ...))))
+  expect_true(accept_all(rule, only(changes("1", chains("0.31"), "1", chains("0.35")))))
+  expect_false(accept_all(rule, only(changes("1", chains("0.12", "x\n* "), "1", chains("0.15", "x\n* ")))))
+  # by hand, <number> can stand beside a wildcard, for an error and a warning as for printed output
+  hand <- function(cand) data.frame(kind = "", scenario = "", step = "", path = "", cand = cand)
+  for (made in list(fails, warns, function(s) c("1", fails(s)$error))) {
+    d <- only(changes("1", made("3.1"), "1", made("2.9")))[1L, ]
+    for (cand in c("*row 7 * <number> s", "*row ? * <number> s", "*row * * s")) expect_true(accept_all(hand(cand), d), label = cand)
+    expect_false(accept_all(hand("*row 8 * <number> s"), d))
+    # also where the runs agree, so that `lines` has the number itself; and for nothing but a number
+    d <- changes("1", made("3.1"))[1L, ]
+    expect_true(accept_all(hand("*row 7 * <number> s"), d))
+    for (cand in c("*row 8 * <number> s", "*row 7 <number> s", "* <number> 7 * s", "*row 7 * <number>")) {
+      expect_false(accept_all(hand(cand), d), label = cand)
+    }
+  }
+  fit <- function(s) list(error = sprintf("Fit failed:\n2 of 4 chains stopped\nafter %s s", s), error_class = "simpleError")
+  d <- only(changes("1", fit("3.1"), "1", fit("2.9")))
+  expect_true(accept_all(hand("Fit failed:\n2 of ? chains stopped\nafter <number> s"), d))
+  expect_false(accept_all(hand("Fit failed:\n3 of ? chains stopped\nafter <number> s"), d))
+  # of several rules that fit, the first gives the reason
+  expect_equal(pkgdossier:::apply_accept(d, cbind(hand(c("Fit*", "Fit*")), reason = c("one", "two")))$diffs$accepted_reason, "one")
+  # a number that was the same in every run and is random now is shown again, also where the first run has the old one
+  share <- function(n) list(error = sprintf("%s of 100 iterations failed", n), error_class = "simpleError")
+  rule <- rules_for(changes("1", share(3), "1", share(3)))
+  expect_true(accept_all(rule, only(changes("1", share(3), "1", share(3)))))
+  expect_false(accept_all(rule, only(changes("1", share(3), "1", share(41)))))
+  # of a step that fails, the numbers of its warnings are not known to differ from run to run
+  fixed <- function(s) c(fails(s), warns(s))
+  d <- changes(fixed("0.12"), "1", fixed("0.15"), "1")
+  expect_match(d$lines, "\n- row 7 took <number> s", all = FALSE)
+  expect_true(accept_all(rules_for(d), changes(fixed("0.31"), "1", fixed("0.35"), "1")))
+  # where each version ran once, a number is any if <number> is put in its place in `lines`, or in `cand` where that is NA
+  told <- function(d) {
+    d$cand <- ifelse(is.na(d$lines), gsub("0.12", "<number>", d$cand, fixed = TRUE), d$cand)
+    transform(d, lines = gsub("0.12", "<number>", lines, fixed = TRUE))
+  }
+  rows <- function(s, n = 7) c("fit", sprintf("%d rows in %s s", n, s), "end")
+  for (pair in list(list("1", fails), list("1", warns), list(warns, "1"), list(fails, "1"), list("fit", rows), list(rows, "fit"),
+                    list(function(s, ...) rows(s, 10), rows), list("1", chains))) {
+    once <- function(...) do.call(changes, lapply(pair, function(x) if (is.function(x)) x(...) else x))
+    d <- once("0.12")
+    expect_true(accept_all(rules_for(told(d)), once("3.1")))
+    expect_false(accept_all(rules_for(d), once("3.1")))
+    if (!identical(pair[[2L]], chains)) expect_false(accept_all(rules_for(told(d)), once("3.1", 8)))
+  }
+})
+
+test_that("the rule for a slower or faster step compares the ratio of its times", {
+  timed <- function(s) {
+    list(elapsed = s, reps = cbind(elapsed = s * c(0.99, 1, 1.01), cpu = s))
+  }
+  seen <- function(base, cand) changes(timed(base), timed(cand), timed(base), timed(cand))
+  d <- seen(0.1, 0.3)
+  expect_equal(d[c("kind", "base", "cand", "lines")],
+               data.frame(kind = "slower", base = "0.100 s", cand = "0.300 s", lines = "- 0.1 s\n+ 0.3 s"))
+  again <- function(rules, ...) accept_all(rules, seen(...))
+  for (by in list(rules_for(d), d, read_elsewhere(rules_for(d)))) {
+    # other times, on a faster computer too, and one that is less slow; not one that got slower still
+    expect_equal(c(again(by, 0.11, 0.35), again(by, 1, 3.1), again(by, 0.1, 0.2)), c(TRUE, TRUE, TRUE))
+    expect_equal(c(again(by, 0.1, 0.37), again(by, 1, 3.7), again(by, 0.3, 0.1)), c(FALSE, FALSE, FALSE))
+  }
+  by <- rules_for(seen(0.3, 0.1))
+  expect_equal(c(again(by, 0.33, 0.1), again(by, 3, 1), again(by, 0.2, 0.1)), c(TRUE, TRUE, TRUE))
+  expect_equal(c(again(by, 0.37, 0.1), again(by, 0.1, 0.3)), c(FALSE, FALSE))
+  # with the factor the versions were compared with
+  accepted <- function(...) pkgdossier:::apply_accept(seen(0.1, 0.4), rules_for(d), ...)$diffs$accepted
+  expect_equal(c(accepted(), accepted(min_ratio = 1.5)), c(FALSE, TRUE))
+  # which can be less than 1 there: the rule accepts what it was written for all the same
+  for (d1 in list(d, seen(0.3, 0.1))) expect_true(pkgdossier:::apply_accept(d1, rules_for(d1), min_ratio = 0.5)$diffs$accepted)
+  # a short time has its digits in the rule, and one below a tick of the timer, 10 ms on Windows, counts as that
+  expect_equal(seen(0.0014, 0.05)$lines, "- 0.0014 s\n+ 0.05 s")
+  by <- rules_for(seen(0, 0.05))
+  expect_equal(c(again(by, 0, 0.055), again(by, 0.0004, 0.05), again(by, 0, 0.1)), c(TRUE, TRUE, FALSE))
+  by <- rules_for(seen(0.01, 0.05))
+  expect_equal(c(again(by, 0, 0.05), again(by, 0.005, 0.05), again(by, 0.01, 0.07)), c(TRUE, TRUE, FALSE))
+  fast <- function(from, to) transform(d, lines = sprintf("- %s s\n+ %s s", from, to))
+  by <- rules_for(fast(0.002, 0.008))
+  expect_equal(vapply(list(fast(0.002, 0.009), fast(0.002, 0.02), fast(0.008, 0.002)), accept_all, NA, rules = by),
+               c(TRUE, FALSE, FALSE))
+  # the times, and a number that moved, have a point in every session
+  comma <- withr::with_options(list(OutDec = ","), list(seen(0.1, 0.45), changes(value(number = 0.5), value(number = 0.62))))
+  expect_equal(comma[[1L]]$lines, "- 0.1 s\n+ 0.45 s")
+  expect_equal(comma[[2L]]$cand, "0.62")
+  # rules by hand, and those of an earlier version, which hold the one time that was read
+  hand <- function(cand) data.frame(kind = "slower", scenario = "", step = "", path = "time", cand = cand)
+  expect_equal(c(again(hand("*"), 0.1, 0.9), again(hand("0.3* s"), 0.1, 0.35), again(hand("0.3* s"), 0.1, 0.4)),
+               c(TRUE, TRUE, FALSE))
+  expect_equal(c(again(hand("0.300 s"), 0.1, 0.3), again(hand("0.300 s"), 0.1, 0.301)), c(TRUE, FALSE))
+  expect_true(again(rules_for(transform(d, cand = "*")), 0.1, 0.9))
+  # a rule that has been cut short accepts nothing
+  expect_false(again(hand("<diff>\n+ 0.3 s"), 0.1, 0.3))
 })
 
 test_that("a rule holds the line that is the same in every run, not the random one next to it", {
@@ -800,6 +954,60 @@ test_that("a rule for a warning, an error or a value accepts no other that takes
   expect_equal(changes(fails, drawn(1L), fails, drawn(2L))$lines, c(NA, "- boom"))
 })
 
+test_that("beside a wildcard <number> is one number, and what a wildcard stands for can be one that varies", {
+  fails <- function(text) list(error = text, error_class = "simpleError")
+  # whether the rule accepts a new error with the texts of the candidate's two runs
+  fits <- function(cand, first, second = first) {
+    d <- changes("1", fails(first), "1", fails(second))
+    accept_all(data.frame(kind = "error_new", scenario = "", step = "", path = "", cand = cand), d[d$kind == "error_new", ])
+  }
+  # the number that the rule names is the one that is compared, whatever follows
+  chains <- function(n, s = c(0.51, 0.42)) sprintf("chain 1: %s s, %d divergent\n\nchain 2: %s s, 0 divergent", s[1L], n, s[2L])
+  for (by in c("chain 1: <number> s, 0 divergent*", "chain ?: <number> s, 0 *")) {
+    expect_equal(c(fits(by, chains(0)), fits(by, chains(57))), c(TRUE, FALSE), label = by)
+    expect_equal(c(fits(by, chains(0), chains(0, 3:4)), fits(by, chains(57), chains(57, 3:4))), c(TRUE, FALSE), label = by)
+  }
+  expect_false(fits("took <number> s, 5 failed*", "took 1 s, 90 failed; then took 2 s, 5 failed"))
+  expect_false(fits("<number>1 left*", "0.51 left"))
+  row <- function(x) accept_all(data.frame(kind = "output_changed", scenario = "", step = "", path = "", cand = "b <number> 5 *"), changes("a", x))
+  expect_equal(c(row("b 0.51 5 7 0.2"), row("b 0.51 7 5 0.2")), c(TRUE, FALSE))
+  # a hyphen or a point before a number, and a point behind it, are part of it: a rule can name them all the same
+  for (by in c("job-* failed", "job* failed", "job-???? failed", "job-<number> failed", "job<number> failed", "*-<number> *")) {
+    expect_true(fits(by, "job-4821 failed", "job-5177 failed"), label = by)
+    expect_true(fits(by, "job-4821 failed"), label = by)
+    expect_false(fits(sub("^[*j]", "k", by), "job-4821 failed", "job-5177 failed"), label = by)
+  }
+  for (by in c("gave up after *.", "gave up after *", "gave up after <number>.", "gave up after <number>", "gave up* <number>.")) {
+    expect_true(fits(by, "gave up after 57.", "gave up after 61."), label = by)
+    expect_true(fits(by, "gave up after 57."), label = by)
+  }
+  # so of printed output, too
+  line <- function(cand, first, second) {
+    accept_all(data.frame(kind = "output_changed", scenario = "", step = "", path = "", cand = cand), changes("a", first, "a", second)[-1L, ])
+  }
+  for (by in c("job-* failed", "job* failed", "job-<number> *")) expect_true(line(by, "job-4821 failed", "job-5177 failed"), label = by)
+  for (by in c("stop at *.", "stop at *", "s* at *.")) expect_true(line(by, "stop at 57.", "stop at 61."), label = by)
+  expect_false(line("job-* failed", "job 4821 left", "job 5177 left"))
+  expect_false(line("run-* of 5: job-* failed", "run 3 of 6: job-4821 failed", "run 3 of 6: job-5177 failed"))
+  expect_false(line("took 0.* s", "took 0.51 s", "took 0.63 s"))
+  # a number without them has none that a rule could name
+  expect_true(line("*-*", "job-4821", "job-5177") && line("temp -*", "temp -12", "temp -15") && line("*.*", "at 0.51", "at 0.63"))
+  for (by in c("*-*", "*.*", "*.", "temp -*", "temp *.", "temp *..", "--*", "*--*", "*-.*", "+*")) {
+    expect_false(line(by, "temp 123", "temp 456"), label = by)
+    expect_false(fits(by, "temp 123", "temp 456"), label = by)
+  }
+  later <- function(by) line(by, c("job-4821 up", "job-22 failed"), c("job-5177 up", "job-34 failed"))
+  expect_equal(vapply(c("job-*", "job-* failed", "*-*", "*--*", "run-*"), later, NA, USE.NAMES = FALSE), c(TRUE, FALSE, FALSE, FALSE, FALSE))
+  ip <- function(by) fits(by, "no reply from 10.0.0.57", "no reply from 10.0.0.83")
+  expect_equal(c(ip("no reply from 10.0.0.*"), ip("no reply from 10.0.1.*")), c(TRUE, FALSE))
+  # but no digit of a number that differs from run to run, and the others only where they are the same
+  expect_equal(c(fits("took 0.* s", "took 0.51 s"), fits("took 0.* s", "took 0.51 s", "took 0.63 s")), c(TRUE, FALSE))
+  expect_true(fits("took * s", "took 0.51 s", "took 0.63 s"))
+  expect_false(fits("after 3 of 5: job-* failed", "after 4 of 5: job-4821 failed", "after 4 of 5: job-5177 failed"))
+  # characters that mean something in a regular expression are themselves
+  expect_true(fits("(<number>) [*] ^$.|\\d{2}+", "(3) [a] ^$.|\\d{2}+"))
+})
+
 test_that("rules made by hand or by an earlier version accept no more than they say", {
   base <- c("fit", "x 1.5", "note", "df: 18")
   one <- sub("18", "17", base)
@@ -834,6 +1042,34 @@ test_that("rules made by hand or by an earlier version accept no more than they 
   expect_equal(pkgdossier:::apply_accept(changes(base, one), own)$diffs$accepted_reason, "accepted")
   own <- changes(base, one)[c("kind", "scenario", "step", "path", "cand")]
   expect_equal(utils::read.csv(rules_for(transform(own, lines_n = "+ 1")))$cand, "df: 17")
+  # but it is kept in a file that gets more rules, also two of a name; rules that are there already are not added
+  mine <- tempfile(fileext = ".csv")
+  writeLines(enc2utf8(c("who,kind,scenario,step,path,cand,reason,\"when, by date\",who",
+                        "Ann,output_changed,a,s,console,df: 17,\"said \"\"yes\"\"\",May,J\u00fcrgen",
+                        ",plot_changed,a,s,,*,,,\"two\nlines\"")), mine, useBytes = TRUE)
+  for (again in 1:2) accept_differences(rbind(changes(base, two), changes(value("ok"), value("no"))), mine, reason = "new")
+  got <- utils::read.csv(mine, check.names = FALSE, encoding = "UTF-8", na.strings = character())
+  expect_equal(names(got), c("kind", "scenario", "step", "path", "cand", "reason", "who", "when, by date", "who"))
+  expect_equal(got$reason, c("said \"yes\"", "", "new", "new"))
+  expect_equal(unname(as.list(got[7:9])), list(c("Ann", "", "", ""), c("May", "", "", ""), c("J\u00fcrgen", "two\nlines", "", "")))
+  expect_true(accepts(mine, base, one))
+  # as are one with a name that pkgdossier uses, `lines` or a second `reason`, and one in a saved table of differences()
+  bar <- "10%\r20%"
+  writeLines(c("kind,scenario,step,path,cand,reason,lines,reason", "output_changed,a,s,,10%<U+000D>20%,read,12-15,by Ann"), mine)
+  expect_true(accepts(mine, "a", bar))
+  accept_differences(changes(base, one), mine)
+  got <- utils::read.csv(mine, check.names = FALSE)
+  expect_equal(names(got)[-(1:5)], c("reason", "lines", "reason"))
+  expect_equal(unname(as.list(got[1L, -(1:4)])), list("10%<U+000D>20%", "read", "12-15", "by Ann"))
+  expect_true(accepts(mine, "a", bar) && accepts(mine, base, one))
+  writeLines(c("kind,scenario,step,path,cand,reason,lines", "output_changed,a,s,,df: 17,read,-3"), mine)
+  expect_true(accepts(mine, base, one))
+  utils::write.csv(cbind(changes(base, one), owner = "Ann"), mine, na = "")
+  accept_differences(changes(value("ok"), value("no")), mine)
+  got <- utils::read.csv(mine)
+  expect_equal(names(got)[-(1:5)], c("reason", "owner"))
+  expect_equal(got$owner, c("Ann", ""))
+  expect_true(accepts(mine, base, one))
   # a row of missing values is no rule, as a row of empty cells is none
   hand[] <- NA
   expect_false(accepts(hand, base, one))
@@ -1105,6 +1341,14 @@ test_that("accepted differences are marked, left out of counts, and checked", {
   expect_error(check_differences(cmp, "output_changed"), "of kind output_changed are not accepted")
   expect_error(check_differences(cmp), "of severity 1 or more severe are not accepted")
   expect_error(compare_runs(d, accept = data.frame(kind = "x")), "lack the column")
+  # the rules for slower and faster steps are given the `min_ratio` of the comparison
+  given <- NULL
+  local_mocked_bindings(apply_accept = function(diffs, accept, tol, min_ratio = NULL) {
+    given <<- min_ratio
+    stop("no more is needed")
+  }, .package = "pkgdossier")
+  expect_error(compare_runs(d, min_ratio = 1.5, accept = rule), "no more is needed")
+  expect_equal(given, 1.5)
 })
 
 test_that("without a NEWS file, no_news = TRUE checks every difference", {

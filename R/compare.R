@@ -370,7 +370,7 @@ compare_runs <- function(d, tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_ti
   diffs <- if (length(rows)) do.call(rbind, rows) else empty_diffs()
   diffs <- diffs[order(diffs$severity, match(diffs$scenario, names(ra$scenarios))), , drop = FALSE]
   rownames(diffs) <- NULL
-  accepted <- apply_accept(diffs, accept, tol)
+  accepted <- apply_accept(diffs, accept, tol, min_ratio)
   diffs <- accepted$diffs
 
   structure(list(
@@ -559,15 +559,13 @@ compare_step <- function(x, x2, y, y2, opts) {
         detail = noise_detail(noise$base, noise$cand))
     if (whole) return(finish("unstable"))
   }
-  # a warning that differs between the two runs of a version (also only in its numbers,
-  # as a convergence warning that names the gradient) is not new or gone
-  noisy_warnings <- quiet("warnings")
-  noisy_forms <- number_skeleton(noisy_warnings)
-  steady <- function(w) w[!(w %in% noisy_warnings | number_skeleton(w) %in% noisy_forms)]
   wb <- x$warnings %||% character()
   wc <- y$warnings %||% character()
-  new_warnings <- steady(setdiff(wc, wb))
-  gone_warnings <- steady(setdiff(wb, wc))
+  warned <- list(wb, (x2 %||% x)$warnings, wc, (y2 %||% y)$warnings)
+  new_warnings <- lone_warnings(warned, 3L, quiet("warnings"))
+  gone_warnings <- lone_warnings(warned, 1L, quiet("warnings"))
+  # a new text says it all, but for a number in it that differs from run to run
+  new_text <- function(text, held) if (identical(text, held)) text_lines(NA, text) else small_diff(NA, held)
   # a condition whose class differs between the two runs of a version
   class_noise <- quiet("classes")
   streams <- list(c("console", "transcript"), c("printed", "printed"))
@@ -604,7 +602,8 @@ compare_step <- function(x, x2, y, y2, opts) {
       return(finish("error_both"))
     }
     if (!is.null(ec)) {
-      add("error_new", path = "error", cand = ec, detail = class_str(y$error_class))
+      message <- line_keys(list(NULL, NULL, ec, y2$error %||% ec), NULL)[[3L]]$held
+      add("error_new", path = "error", cand = ec, detail = class_str(y$error_class), lines = new_text(ec, message))
       return(finish("error_new"))
     }
     # what the step gives now is compared with nothing, so `lines` shows it beside the error:
@@ -612,8 +611,8 @@ compare_step <- function(x, x2, y, y2, opts) {
     message <- line_keys(list(eb, x2$error %||% eb, NULL, NULL), opts$tol)[[1L]]$held
     add("error_fixed", path = "error", base = eb, detail = class_str(x$error_class),
         lines = paste(c(small_diff(message, NA), changed_text(unlist(lapply(streams, told_in), recursive = FALSE)),
-                        if (length(gone_warnings)) small_diff(gone_warnings, NA),
-                        if (length(new_warnings)) small_diff(NA, new_warnings),
+                        if (length(gone_warnings$held)) small_diff(gone_warnings$held, NA),
+                        if (length(new_warnings$held)) small_diff(NA, new_warnings$held),
                         if (nb != nc && !any(quiet("plot_count"))) small_diff(NA, paste(nc, "image(s)"))),
                       collapse = "\n"))
     return(finish("error_fixed"))
@@ -630,8 +629,13 @@ compare_step <- function(x, x2, y, y2, opts) {
     }
   }
 
-  for (w in new_warnings) add("warning_new", path = "warning", cand = w)
-  for (w in gone_warnings) add("warning_gone", path = "warning", base = w, lines = small_diff(w, NA))
+  for (k in seq_along(new_warnings$text)) {
+    add("warning_new", path = "warning", cand = new_warnings$text[k],
+        lines = new_text(new_warnings$text[k], new_warnings$held[k]))
+  }
+  for (k in seq_along(gone_warnings$text)) {
+    add("warning_gone", path = "warning", base = gone_warnings$text[k], lines = small_diff(gone_warnings$held[k], NA))
+  }
   for (w in intersect(wb, wc)) {
     cb <- x$warning_classes[[match(w, wb)]]
     cc <- y$warning_classes[[match(w, wc)]]
@@ -716,12 +720,13 @@ compare_step <- function(x, x2, y, y2, opts) {
     detail <- sprintf("%s over %d and %d timings",
                       if (is.finite(ratio) && ratio > 0) sprintf("median x%.2f", ratio) else "median from or to 0 s",
                       tb$n, tc$n)
-    if (tc$min > tb$max + half_tick && ratio >= opts$min_ratio) {
-      add("slower", path = "time", base = fmt_sec(tb$elapsed), cand = fmt_sec(tc$elapsed), rel = rel,
-          detail = detail)
-    } else if (tc$max < tb$min - half_tick && ratio <= 1 / opts$min_ratio) {
-      add("faster", path = "time", base = fmt_sec(tb$elapsed), cand = fmt_sec(tc$elapsed), rel = rel,
-          detail = detail)
+    kind <- if (tc$min > tb$max + half_tick && ratio >= opts$min_ratio) "slower" else
+      if (tc$max < tb$min - half_tick && ratio <= 1 / opts$min_ratio) "faster"
+    if (!is.null(kind)) {
+      # (a rule compares the ratio of the two times, for which a short one needs all its digits)
+      sec <- function(s) paste(format(signif(s, 3L), scientific = FALSE, decimal.mark = "."), "s")
+      add(kind, path = "time", base = fmt_sec(tb$elapsed), cand = fmt_sec(tc$elapsed), rel = rel, detail = detail,
+          lines = small_diff(sec(tb$elapsed), sec(tc$elapsed)))
     }
   }
   finish(step_status(vapply(rows, function(r) r$kind[1], "")))
@@ -1626,21 +1631,28 @@ line_keys <- function(runs, tol) {
   lapply(seq_along(runs), function(r) lapply(known, `[`, run == r))
 }
 
-# The numbers of each of the lines `s` (`numbers`), where they are (`at`, from gregexpr()), which
-# have a unit of time behind them (`timed`), and the line's form: the line with `#` for each. A
-# time of day with its date or its seconds is one number, as two runs have the same hour, and so is
-# <number>. The blanks that summary() of a data frame puts before a number as its column gets wider
-# (`Min.   :1.00`) are not in the form.
-line_parts <- function(s) {
+# What is one number in a line: also a time of day with its date or its seconds, as two runs have the
+# same hour, and <number>.
+any_number_re <- function() {
   day <- "[0-9]{1,4}[-./][0-9]{1,2}[-./][0-9]{1,4}[T ]"
   seconds <- ":[0-9]{2}(?:[.][0-9]+)?"
   clock <- sprintf("(?<![0-9:.])(?:(?:%1$s)?%2$s%3$s|%1$s%2$s|%4$s%2$s%3$s [0-9]{4})(?![0-9:])",
                    day, "[0-9]{1,2}:[0-9]{2}", seconds, "[A-Z][a-z]{2} [A-Z][a-z]{2} [ 0-9][0-9] ")
-  re <- paste(random_number, clock, number_re(), sep = "|")
+  paste(random_number, clock, number_re(), sep = "|")
+}
+
+# The numbers of each of the lines `s` (`numbers`), where they are (`at`, from gregexpr()), which
+# have a unit of time behind them (`timed`), and the line's form: the line with `#` for each. The
+# blanks that summary() of a data frame puts before a number as its column gets wider (`Min.   :1.00`)
+# are not in the form.
+line_parts <- function(s) {
+  re <- any_number_re()
   at <- gregexpr(re, s, perl = TRUE, useBytes = TRUE)  # (quick also in long text that is not ASCII)
   form <- gsub("\\s+", " ", trimws(gsub(re, "#", s, perl = TRUE)))
-  # (no letter comes after a unit, which can be any byte that is not ASCII, and `m` is one in `3m 20s`)
-  unit <- "(?:[mnu]?s|(?:m|milli)?sec(?:ond)?s?|min(?:ute)?s?|m(?=\\s+[0-9.,]+\\s*s)|h(?:(?:ou)?rs?)?)"
+  # (no letter comes after a unit, which can be any byte that is not ASCII, and `m` is one in `3m 20s`;
+  # the micro sign and the Greek mu before `s` are two bytes each)
+  unit <- paste0("(?:(?:[mnu]|\\xc2\\xb5|\\xce\\xbc)?s|(?:m|milli)?sec(?:ond)?s?|min(?:ute)?s?|",
+                 "m(?=\\s+[0-9.,]+\\s*s)|h(?:(?:ou)?rs?)?)")
   unit <- paste0(unit, "(?![A-Za-z0-9_\\x80-\\xff])")
   # (`?>`: a number is not tried again with fewer digits, which takes very long with a thousand)
   timed <- gregexpr(sprintf("(?>%s)(?=(?:,[0-9]+)?\\s*%s)", re, unit), s, perl = TRUE, useBytes = TRUE)
@@ -1649,7 +1661,7 @@ line_parts <- function(s) {
 }
 
 # A code for each of the numbers `x`: the same for those at the same `place` that are the same
-# within `tol`, as digits_within() has it.
+# within `tol`, as digits_within() has it, or, where `tol` is NULL, have the same digits.
 number_codes <- function(place, x, tol) {
   value <- suppressWarnings(as.numeric(x))
   id <- paste(place, x)
@@ -1659,7 +1671,7 @@ number_codes <- function(place, x, tol) {
   first <- k[1L]  # the smallest of those with the same code
   for (i in seq_along(k)) {
     apart <- abs(value[k[i]] - value[first])
-    if (place[k[i]] != place[first] || !(x[k[i]] == x[first] || is.finite(apart) &&
+    if (place[k[i]] != place[first] || !(x[k[i]] == x[first] || !is.null(tol) && is.finite(apart) &&
                                          apart <= max(1e-10, tol * abs(value[c(first, k[i])])))) first <- k[i]
     code[i] <- first
   }
@@ -2041,7 +2053,7 @@ rel_change <- function(a, b) {
 
 # (with the digits that tell apart two numbers further from each other than `tol`)
 fmt_num <- function(v, tol = 1e-4) {
-  if (is.na(v)) "NA" else format(v, digits = min(15, max(7, ceiling(-log10(tol)) + 1)))
+  if (is.na(v)) "NA" else format(v, digits = min(15, max(7, ceiling(-log10(tol)) + 1)), decimal.mark = ".")
 }
 
 fmt_sec <- function(s) sprintf("%.3f s", s)

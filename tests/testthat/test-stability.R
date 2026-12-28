@@ -309,6 +309,34 @@ test_that("warnings, element names and plots that differ between runs are left o
                     run_record(warnings = c("max|grad| = 0.00215", "boundary (singular) fit")))
   expect_equal(kinds(r), c("unstable", "warning_new"))
   expect_equal(r$diffs$cand[2], "boundary (singular) fit")
+  # one that names such a number, in both runs of one version and in neither of the other, is new or gone
+  took <- function(...) run_record(warnings = sprintf("part %d took %s s", seq_along(c(...)), c(...)))
+  r <- compare_four(run_record(), run_record(), took("1.21"), took("1.35"))
+  expect_equal(kinds(r), c("unstable", "warning_new"))
+  expect_equal(r$diffs$cand[2], "part 1 took 1.21 s")
+  expect_equal(r$diffs$lines[2], "+ part 1 took <number> s")
+  r <- compare_four(took("1.21", "2.4"), took("1.35", "2.5"), run_record(), run_record())
+  expect_equal(kinds(r), c("unstable", "warning_gone", "warning_gone"))
+  expect_equal(r$diffs$lines[-1], c("- part 1 took <number> s", "- part 2 took <number> s"))
+  # once, however often the runs give it, and also where the number differs in its last digits
+  r <- compare_four(run_record(), run_record(), run_record(warnings = c("took 0.1 s", "took 0.2 s")),
+                    run_record(warnings = c("took 0.3 s", "took 0.4 s")))
+  expect_equal(kinds(r), c("unstable", "warning_new"))
+  worker <- function(id) run_record(warnings = sprintf("worker %s died", id))
+  r <- compare_four(run_record(), run_record(), worker("48213"), worker("48216"))
+  expect_equal(r$diffs$lines, c(NA, "+ worker <number> died"))
+  r <- compare_four(worker("1.2e-12"), worker("1.3e-12"), run_record(), run_record())
+  expect_equal(r$diffs$lines, c(NA, "- worker <number> died"))
+  # another number of it that is the same in each version's runs is a change of its own
+  failed <- function(n, s) run_record(warnings = sprintf("%d of 100 fits failed after %s s", n, s))
+  r <- compare_four(failed(3, "0.12"), failed(3, "0.15"), failed(90, "0.31"), failed(90, "0.35"))
+  expect_equal(kinds(r), c("unstable", "warning_new", "warning_gone"))
+  expect_equal(r$diffs$lines[-1], c("+ 90 of 100 fits failed after <number> s", "- 3 of 100 fits failed after <number> s"))
+  expect_equal(kinds(compare_four(failed(3, "0.12"), failed(3, "0.15"), failed(3, "0.31"), failed(3, "0.35"))), "unstable")
+  # but not where only one run gives it, or a run of the other version one like it
+  expect_equal(kinds(compare_four(run_record(), run_record(), took("1.21"), run_record())), "unstable")
+  expect_equal(kinds(compare_four(took("1.1"), run_record(), took("1.21"), took("1.35"))), "unstable")
+  expect_equal(kinds(compare_four(run_record(), took("1.1"), took("1.21"), took("1.35"))), "unstable")
   r <- compare_four(run_record(struct = c("x", "x$t1")), run_record(struct = c("x", "x$t2")),
                     run_record(struct = c("x", "x$t3")), run_record(struct = c("x", "x$t4")))
   expect_equal(kinds(r), "unstable")
@@ -410,7 +438,7 @@ test_that("the unstable detail counts a line or warning whose numbers move as on
   expect_match(r$diffs$detail[1], "baseline disagree in 4 console lines;")
   expect_identical(r$noise$base$n_console, 4L)
   r <- compare_four(run_record(warnings = "max|grad| = 0.00213"), run_record(warnings = "max|grad| = 0.00214"),
-                    run_record(), run_record())
+                    run_record(warnings = "max|grad| = 0.00215"), run_record(warnings = "max|grad| = 0.00215"))
   expect_equal(kinds(r), "unstable")
   expect_match(r$diffs$detail[1], "baseline disagree in 1 warning;")
   expect_identical(r$noise$base$n_warnings, 1L)

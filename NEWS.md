@@ -22,11 +22,24 @@
 * Numbers in the rule for printed output, a numeric value or a fixed error are compared as
   `compare_runs()` compares them: within `tol` they are the same, so that the rule fits
   what another computer prints. A number that differs from run to run, as a time does, is
-  no part of the rule for printed output or a fixed error, but the others in its line are.
-  In the rule for a new error, or for a slower or faster step, it still is: put `*` in its
-  place in `cand` before `accept_differences()` writes the rule. (In the file, a `cand` that
-  starts with `<diff>` has to be replaced as a whole.) Moved numbers are shown and accepted
-  with more than seven digits when `tol` is below 1e-6.
+  no part of a rule, but the others in its line are. Where each version ran once
+  (`order = "ab"`), which numbers do is not known: put `<number>` in their place in the
+  column `lines` of `differences()`, or in `cand` where `lines` is `NA`, before
+  `accept_differences()` writes the rule. (In the file, `<number>` works behind `<diff>` as
+  well; a wildcard does not: to use one, replace the whole `cand`.) Moved numbers are shown
+  and accepted with more than seven digits when `tol` is below 1e-6, and with a decimal point
+  whatever `options(OutDec = )` is.
+
+* The rule for a slower or faster step holds by what factor its time changed, and accepts
+  the step until that factor has grown by more than `min_ratio`. It held the time itself,
+  which is another one in every run, so the step was shown again. Accept such steps once
+  more, and delete their old rules.
+
+* A warning that both runs of one version give and neither run of the other is reported as
+  new or gone (`warning_new`, `warning_gone`) also when a number in it differs from run to
+  run, such as a time, and also when another of its numbers changed: `3 of 100 fits failed
+  after 0.12 s` is gone, and `90 of 100 fits failed after 0.11 s` is new. Both were counted
+  in the `unstable` row only.
 
 * An accepted unstable step is shown again when a run of the candidate starts to fail, as
   nothing in the step is compared then.
@@ -101,7 +114,8 @@
   did, which spreadsheet programs can leave behind, or a comma too many. Empty rows are
   left out now. A rule with too many fields, a quote that is not closed, or a file in
   UTF-16 is an error that names the file, before anything is installed or run. An emptied
-  file holds no rules; it used to be an error.
+  file holds no rules; it used to be an error. Columns that you have added to the file are
+  kept when `accept_differences()` adds rules to it.
 
 * Text of any encoding in a step's result no longer stops `compare_runs()`, `print()`
   and the reports, once `run_scenarios()` has made the runs anew. It could be a warning or

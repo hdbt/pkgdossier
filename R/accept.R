@@ -14,9 +14,16 @@
 #' that is gone, `cand` is `<diff>` and the changed lines (the column `lines` of
 #' [differences()], which `x` should keep), and the difference shows up again when any of
 #' them is another. In printed output, numeric values and fixed errors, numbers within the
-#' `tol` of [compare_runs()] are the same here too, and a number that differs from run to
-#' run, as a time does, is `<number>`, which stands for any. The order of lines that come in
-#' another one in each run, as those of parallel workers do, is no part of a rule either.
+#' `tol` of [compare_runs()] are the same here too. A number that differs from run to run,
+#' as a time does, is `<number>`, which stands for any (also where the package itself prints
+#' `<number>`); so it is in the message of a new error or of a warning. The order of lines
+#' that come in another one in each run, as those of parallel workers do, is no part of a
+#' rule either.
+#'
+#' The rule for a slower or faster step holds its time under both versions, and accepts the
+#' step while the ratio of the two is about the same or nearer to 1. The step is shown again
+#' once the ratio is further from 1 by more than the factor `min_ratio` of [compare_runs()].
+#' (Times below 10 ms, less than the timer on Windows can tell from 0, count as 10 ms.)
 #'
 #' What is random can also be the same in both runs of a version by chance, as short times
 #' or the order of a few lines. It then counts as part of the change, when the rule is
@@ -36,14 +43,21 @@
 #'
 #' Rules can also be written or widened by hand. An empty field or `*` matches anything,
 #' and `*` and `?` work as wildcards inside a field (`step = "fit_*"`), unless a difference
-#' has that very name, as one of `%*%` does. They do not work behind `<diff>`: to widen such
-#' a rule, replace the whole `cand`. For changed output, a `cand` without `<diff>` has to
-#' match each of the changed lines, and an empty one stands for lines that are gone. Where a
-#' number in them differs from run to run, a wildcard has to stand for the whole of it:
-#' `took * s`, not `took 0.* s`. The rule for a new error, or for a slower or faster step,
-#' has such a number as it was: put `*` in its place in the `cand` of `x` before the rule is
-#' written, or the next runs show the difference again. A row whose first five fields are
-#' all empty is no rule.
+#' has that very name, as one of `%*%` does (delete the rule for such a name once its
+#' difference is gone, as it then stands for others). They do not work behind `<diff>`: to
+#' widen such a rule, replace the whole `cand`. For changed output, a `cand` without `<diff>`
+#' has to match each of the changed lines, and an empty one stands for lines that are gone. A
+#' row whose first five fields are all empty is no rule.
+#'
+#' Where a number differs from run to run, `<number>` or a wildcard has to stand for the whole
+#' of it: `took * s`, not `took 0.* s`. Which numbers do is not known where each version ran
+#' once (`order = "ab"` in [dossier()]): put `<number>` in their place in the column `lines`
+#' of `x`, or in `cand` where `lines` is `NA`, before the rule is written. One `<number>` is a
+#' number with its sign, or a time of day with its seconds or its date: `0,12` is
+#' `<number>,<number>`, and `00:12` is `<number>:<number>`. In a rule written here, a hyphen
+#' or a point before the number and a point behind it are part of it too, as in `job<number>`
+#' for `job-4821`; by hand they can stay (`job-<number>`). Or put a text with `*` in the place
+#' of each such number into `cand`.
 #'
 #' The file is UTF-8 whatever the session's encoding, so that a rule written on one computer
 #' accepts the same text on another. A carriage return (progress bars print it) is written
@@ -52,7 +66,8 @@
 #' and `1.50` for a number, unless told otherwise.
 #'
 #' @param x A data frame of differences to accept, from [differences()].
-#' @param path The CSV file of rules; created if needed, appended to otherwise.
+#' @param path The CSV file of rules; created if needed, appended to otherwise. Columns of
+#'   your own in it are kept.
 #' @param reason Why these differences are accepted, kept with the rules.
 #' @return `path`, invisibly.
 #' @examples
@@ -78,7 +93,13 @@ accept_differences <- function(x, path, reason = NA_character_) {
   if (!length(reason)) reason <- NA_character_
   new <- as_rules(x)
   new$reason <- rep_len(as_utf8(reason), nrow(x))
-  rules <- if (file.exists(path)) rbind(read_accept(path), new) else new
+  rules <- new
+  if (file.exists(path)) {
+    # (by their places, as columns of the user's own can have the same name; they are empty in the new rules)
+    old <- read_accept(path, own = TRUE)
+    new <- c(as.list(new), rep(list(rep("", nrow(new))), length(old) - length(new)))
+    rules <- list2DF(stats::setNames(Map(c, old, new), names(old)))
+  }
   rules <- rules[!duplicated(rules[rule_fields]), , drop = FALSE]
   rules[] <- lapply(rules, to_csv)
   dir.create(dirname(path), recursive = TRUE, showWarnings = FALSE)
@@ -93,9 +114,7 @@ accept_differences <- function(x, path, reason = NA_character_) {
 write_rules <- function(rules, path) {
   quoted <- function(x) ifelse(is.na(x), "", paste0("\"", gsub("\"", "\"\"", x, fixed = TRUE), "\""))
   lines <- c(paste(quoted(names(rules)), collapse = ","), do.call(paste, c(unname(lapply(rules, quoted)), sep = ",")))
-  con <- file(path, "w", encoding = "native.enc")  # that is, not converted
-  on.exit(close(con))
-  writeLines(enc2utf8(lines), con, useBytes = TRUE)
+  write_utf8(lines, path)
 }
 
 # A line that is not valid UTF-8, from an earlier version or an editor, is read in the
@@ -106,16 +125,8 @@ read_rules <- function(path) {
   bad <- function(why, how = "Text with a comma in it needs a double quote at each end.") {
     stop("The rules in ", path, " cannot be read: ", why, ". ", how, call. = FALSE)
   }
-  if (any(readBin(path, "raw", file.size(path)) == 0L)) {
-    bad("the file, or a part of it, is not UTF-8 but looks like UTF-16", "Save it as UTF-8.")
-  }
-  con <- file(path, "r", encoding = "native.enc")
-  on.exit(close(con))
-  lines <- readLines(con, warn = FALSE)
-  other <- !validUTF8(lines)
-  lines[other] <- iconv(lines[other], if (l10n_info()[["UTF-8"]]) "CP1252" else "", "UTF-8", sub = "byte")
-  Encoding(lines) <- "UTF-8"
-  if (length(lines)) lines[1L] <- sub("^\ufeff", "", lines[1L])  # the mark some editors put at the start
+  if (looks_utf16(path)) bad("the file, or a part of it, is not UTF-8 but looks like UTF-16", "Save it as UTF-8.")
+  lines <- read_utf8(path, if (!l10n_info()[["UTF-8"]]) "")
   lines <- lines[cumsum(nzchar(lines)) > 0L]
   if (!length(lines)) lines <- paste(c(rule_fields, "reason"), collapse = ",")  # emptied: no rules
   # (semicolons or tabs in place of commas: read_accept() says which columns the first line lacks)
@@ -133,7 +144,7 @@ read_rules <- function(path) {
     bad("a double quote is not closed, or is in the middle of a text")
   }
   text <- textConnection(lines, encoding = "UTF-8")
-  on.exit(close(text), add = TRUE)
+  on.exit(close(text))
   # (NA for a line that ends within quotes; the names go up to the first that does not)
   n <- utils::count.fields(text, sep = ",", quote = "\"", comment.char = "", blank.lines.skip = FALSE)
   names <- seq_len(which(!is.na(n))[1L])
@@ -171,10 +182,10 @@ as_rules <- function(x) {
       if (!grepl("[*?]", cand) || grepl(" and [0-9]+ more$", cand)) return(FALSE)
       text <- small_diff(NA, cand)
       if (grepl(paste0(text, "\n"), paste0(l, "\n"), fixed = TRUE)) return(FALSE)
-      l <- strsplit(l, "\n", fixed = TRUE)[[1L]]
-      !any(same_lines(l, rep(text, length(l)), TRUE, 0))
+      l <- c(l, strsplit(l, "\n", fixed = TRUE)[[1L]])  # (a message can have several lines)
+      !any(same_lines(l, rep(text, length(l))))
     }
-    k <- grep("^[-+]", lines)
+    k <- grep("^[-+]( |\n|$)", lines)  # (the user's own column of that name can hold `-3`)
     k <- k[!as.logical(mapply(theirs, lines[k], rules$cand[k]))]
     rules$cand[k] <- paste0(diff_mark, lines[k])
   }
@@ -184,7 +195,7 @@ as_rules <- function(x) {
 }
 
 # Whether a rule accepts each of the differences `d` by its `cand` (`rule`).
-cand_match <- function(rule, d, tol) {
+cand_match <- function(rule, d, tol, min_ratio) {
   if (rule == "*" || !nrow(d)) return(rep(TRUE, nrow(d)))
   none <- rep(NA_character_, nrow(d))
   # (a line end of Windows is one like any other: from_csv() makes it one)
@@ -193,18 +204,95 @@ cand_match <- function(rule, d, tol) {
   lines <- utf8(d[["lines"]] %||% none)
   # numbers within `tol` are the same where they are so when the versions are compared
   near <- d$kind %in% c("output_changed", "error_fixed") | d$kind == "value_moved" & is.na(d$detail %||% none)
-  if (startsWith(rule, diff_mark)) return(same_diff(sub(diff_mark, "", rule, fixed = TRUE), lines, near, tol))
+  message <- d$kind %in% c("error_new", "warning_new")
+  if (startsWith(rule, diff_mark)) {
+    rule <- sub(diff_mark, "", rule, fixed = TRUE)
+    # (a new error or warning has no `lines` where its numbers are the same in both runs)
+    k <- which(is.na(lines) & message)
+    lines[k] <- vapply(utf8(d$cand[k]), small_diff, "", a = NA)
+    timed <- d$kind %in% c("slower", "faster")
+    return(ifelse(timed, same_ratio(rule, lines, min_ratio), same_diff(rule, lines, near, tol)))
+  }
   # of changed output, `cand` is only the first line: a rule has to fit every changed line
   output <- d$kind == "output_changed" & !is.na(lines)
   texts <- as.list(utf8(d$cand))
   texts[output] <- lapply(lines[output], new_sides)
+  # (of a message it is that of the first run, and `lines` has <number> for a number that differs)
+  held <- which(message & !is.na(lines))
+  texts[held] <- gsub("(?m)^[+] ?", "", lines[held], perl = TRUE)
   row <- rep(seq_along(texts), lengths(texts))
   text <- unlist(texts)
   # (an empty one, which earlier versions wrote for a line that is gone, fits only that)
   fits <- if (nzchar(rule)) glob_match(rule, text) else !output[row] | !nzchar(text)
-  k <- if (nzchar(rule)) which(!fits & near[row] & !is.na(text))
-  fits[k] <- same_lines(rep(rule, length(k)), text[k], TRUE, tol)
+  k <- if (nzchar(rule)) which(!fits & !is.na(text))
+  if (length(k)) fits[k] <- same_lines(rep(rule, length(k)), text[k], near[row[k]], tol)
+  wild <- grepl("[*?]", rule)
+  numbers <- grepl(random_number, rule, fixed = TRUE)
+  k <- if (wild && numbers) which(!fits & !is.na(text))
+  if (wild && !numbers) {
+    # (`job-*` and `after *.`, where <number> in a printed line has the hyphen or the point. What the first
+    # line had is known; of the others those that lack a word of the rule are left out before, which is quick)
+    k <- which(!fits & output[row] & grepl(random_number, text, fixed = TRUE))
+    first <- k[!duplicated(row)[k]]
+    if (length(first)) fits[first] <- glob_match(rule, bare_numbers(utf8(d$cand[row[first]]), text[first]))
+    k <- setdiff(k, first)
+    k <- k[glob_match(gsub("[-+.](?=[*?])|(?<=[*?])[.]", "*", rule, perl = TRUE), text[k])]
+  }
+  if (length(k)) fits[k] <- number_match(rule, text[k])
+  # what a wildcard stands for can be the digits alone of a number that <number> stands for in `lines`
+  k <- if (wild || numbers) held[!fits[match(held, row)]]
+  if (length(k)) {
+    first <- bare_numbers(utf8(d$cand[k]), unlist(texts[k]), if (numbers) random_number)
+    fits[match(k, row)] <- if (numbers) number_match(rule, first) else glob_match(rule, first)
+  }
   !seq_along(texts) %in% row[!fits]
+}
+
+# Which of the texts a rule with <number> fits. It stands for one whole number of the text, and `*` and `?` are
+# wildcards if `wild`. A hyphen or a point before <number> and the point behind it are characters of the text, or
+# part of a <number> in it, as they are of a number (see any_number_re()); so are those of `job-*` and `after *.`,
+# where the wildcard stands for the rest. This is no work for glob_match(), where <number> would have to be a
+# wildcard, which can stand for more than the number.
+number_match <- function(rule, text, wild = TRUE) {
+  number <- "[-+.]?<number>(?:[.](?![0-9]))?"
+  # (a hyphen or a point with text before it, not one between two wildcards: `*-*` names none of a number)
+  before_wild <- "(?<=[^-+.*?\\s])[-+.](?=[*?])"
+  behind_wild <- "(?<=[^*?][*?])[.]"
+  special <- c(number, if (wild) c("[*?]", before_wild, behind_wild))
+  other <- sprintf("(?s:(?!%s).)+", paste(special, collapse = "|"))
+  at <- gregexpr(paste(c(special, other), collapse = "|"), rule, perl = TRUE)
+  parts <- regmatches(rule, at)[[1L]]
+  is_at <- function(re) wild & at[[1L]] %in% gregexpr(re, rule, perl = TRUE)[[1L]]
+  one <- sprintf("(?>%s)", any_number_re())
+  re <- mapply(function(p, is_before, is_behind) {
+    if (wild && p %in% c("*", "?")) return(if (p == "*") "(?s:.*)" else "(?s:.)")
+    if (is_before) return(sprintf("(?:[%s]|(?=%s))", p, random_number))
+    if (is_behind) return(sprintf("(?:[.]|(?<=%s))", random_number))
+    if (!grepl(random_number, p, fixed = TRUE)) return(gsub("([][{}()+*?^$|\\\\.])", "\\\\\\1", p))
+    # (no number starts within another one, as at the 5 of `0.51`)
+    before <- if (startsWith(p, "<")) "(?:(?<![0-9])(?<![0-9][.])|(?=[-+]))" else sprintf("[%s]", substr(p, 1L, 1L))
+    if (p == random_number) return(paste0(before, one))
+    sprintf("(?:%s%s|%s)", before, if (endsWith(p, ".")) sprintf("(?:%s|(?>[-+]?[0-9]+))[.]", one) else one, random_number)
+  }, parts, is_at(before_wild), is_at(behind_wild))
+  re <- sprintf("^%s\\z", paste(re, collapse = ""))
+  # (a text can be too long for the expression)
+  no <- function(cond) FALSE
+  vapply(text, function(t) tryCatch(grepl(re, t, perl = TRUE), error = no, warning = no), NA, USE.NAMES = FALSE)
+}
+
+# The messages `first`, with `mark` for each number that differs from run to run, where `held` has <number>. A
+# hyphen or a point before the number and the point behind it stay. Without a mark, each digit of such a number
+# is a character that no rule has.
+bare_numbers <- function(first, held, mark = NULL) {
+  a <- line_parts(first)
+  b <- line_parts(held)$numbers
+  regmatches(first, a$at) <- Map(function(x, y) {
+    if (length(x) != length(y)) return(x)
+    bare <- if (is.null(mark)) gsub("[0-9]", "\u0001", x) else sub("^([-+.]?).*?([.]?)$", paste0("\\1", mark, "\\2"), x, perl = TRUE)
+    ifelse(y == random_number, bare, x)
+  }, a$numbers, b)
+  Encoding(first) <- "UTF-8"
+  ifelse(lengths(a$numbers) == lengths(b), first, NA)
 }
 
 # Which of the small diffs `lines` say what the one in a rule says: the same lines are gone and
@@ -223,13 +311,27 @@ same_diff <- function(rule, lines, near, tol) {
   seq_along(lines) %in% setdiff(k, row[!same])
 }
 
-# Whether the lines `rule` of a rule and `line` of a difference are the same, pair by pair.
-# Where `near`, numbers within `tol` are, and <number> in the rule stands for any. In the
-# difference it does not: a number that was the same in every run when the rule was read, and
-# differs from run to run now, is another result.
-same_lines <- function(rule, line, near, tol) {
+# Which of the small diffs `lines` of a slower or faster step say what the one in a rule says: the
+# ratio of its two times is not further from 1 than the rule's by a factor of more than `min_ratio`.
+# (Times below a tick of the timer, 10 ms as in compare_step(), are the same for it by chance.)
+same_ratio <- function(rule, lines, min_ratio, tick = 0.01) {
+  times <- regmatches(c(rule, lines), gregexpr("(?m)^[-+] \\K[0-9.]+(?= s$)", c(rule, lines), perl = TRUE))
+  times <- vapply(times, function(t) if (length(t) == 2L) as.numeric(t) else c(NA_real_, NA_real_), c(0, 0))
+  slower <- times[2L, ] > times[1L, ]
+  ratio <- pmax(times[2L, ], tick) / pmax(times[1L, ], tick)
+  further <- ifelse(slower, ratio / ratio[1L], ratio[1L] / ratio)
+  (slower == slower[1L] & further <= max(min_ratio, 1))[-1L] %in% TRUE
+}
+
+# Whether the lines `rule` of a rule and `line` of a difference are the same, pair by pair, where
+# <number> in the rule stands for any number and, for those `near`, numbers within `tol` are the
+# same. In the difference <number> stands for none: a number that was the same in every run when
+# the rule was read, and differs from run to run now, is another result. (A rule by hand can have
+# <number> beside a hyphen or a point that belongs to the number: number_match() knows these.)
+same_lines <- function(rule, line, near = FALSE, tol = 0) {
   same <- rule == line
-  k <- which(near & !same)
+  near <- rep_len(near, length(rule))
+  k <- which(!same & (near | grepl(random_number, rule, fixed = TRUE)))
   a <- line_parts(rule[k])
   b <- line_parts(line[k])
   alike <- a$form == b$form & lengths(a$numbers) == lengths(b$numbers)
@@ -241,8 +343,10 @@ same_lines <- function(rule, line, near, tol) {
   pair <- c(pair, pair[whole$at])
   x <- c(x, whole$a)
   y <- c(y, whole$b)
-  apart <- x != random_number & !digits_within(rep("~", length(x)), x, y, tol)
+  apart <- x != random_number & x != y & !(near[pair] & digits_within(rep("~", length(x)), x, y, tol))
   same[setdiff(k, pair[apart])] <- TRUE
+  k <- which(!same & grepl("[-+.]<number>|<number>[.](?![0-9])", rule, perl = TRUE))
+  for (i in split(k, match(rule[k], rule[k]))) same[i] <- number_match(rule[i[1L]], line[i], wild = FALSE)
   same
 }
 
@@ -320,7 +424,8 @@ check_differences <- function(x, kind = NULL, max_severity = if (is.null(kind)) 
                "Accept the intended ones with accept_differences()."), call. = FALSE)
 }
 
-read_accept <- function(accept) {
+# The rules in a file or a data frame, with the columns of the user's own behind them if `own`.
+read_accept <- function(accept, own = FALSE) {
   rules <- if (is.data.frame(accept)) accept else read_rules(accept)
   missing_cols <- setdiff(rule_fields, names(rules))
   if (length(missing_cols)) {
@@ -334,31 +439,41 @@ read_accept <- function(accept) {
   out <- as_rules(rules)
   out$reason <- as_utf8(rules[["reason"]] %||% rep(NA, nrow(rules)))
   # the table of differences(), also saved as a file, has its texts as they are, all others
-  # hold the codes of to_csv()
-  if (is.null(rules[["lines"]])) out[] <- lapply(out, from_csv)
+  # hold the codes of to_csv() (and can have a column `lines` that is the user's)
+  table <- !is.null(rules[["lines"]]) && (is.data.frame(accept) || "severity" %in% names(rules))
+  if (own) {
+    mine <- !seq_along(rules) %in% match(names(out), names(rules)) &
+      !(table & names(rules) %in% c("", "n", "steps", "where", names(empty_diffs())))
+    out <- list2DF(c(as.list(out), lapply(unclass(rules)[mine], as_utf8)))
+  }
+  if (!table) out[] <- lapply(out, from_csv)
   out
 }
 
-# Marks the differences the rules accept; also says which rules matched nothing. `tol` is the
-# tolerance the versions were compared with.
-apply_accept <- function(diffs, accept, tol = 1e-4) {
+# Marks the differences the rules accept; also says which rules matched nothing. `tol` and
+# `min_ratio` are those the versions were compared with.
+apply_accept <- function(diffs, accept, tol = 1e-4, min_ratio = 1.2) {
   diffs$accepted <- rep(FALSE, nrow(diffs))
   diffs$accepted_reason <- rep(NA_character_, nrow(diffs))
   if (is.null(accept)) return(list(diffs = diffs, info = NULL))
   rules <- read_accept(accept)
-  texts <- lapply(diffs[setdiff(rule_fields, "cand")], as_utf8)
+  fields <- setdiff(rule_fields, "cand")
+  texts <- lapply(diffs[fields], as_utf8)
+  wild <- Reduce(`|`, lapply(rules[fields], grepl, pattern = "[*?]"))
+  reason <- rep(NA_character_, nrow(diffs))
   used <- logical(nrow(rules))
   for (i in seq_len(nrow(rules))) {
-    r <- rules[i, ]
-    matches <- rep(TRUE, nrow(diffs))
+    at <- seq_len(nrow(diffs))
     # one field after the other, so that a long `cand` is compared only where the others match
-    for (f in names(texts)) matches[matches] <- glob_match(r[[f]], texts[[f]][matches])
-    matches[matches] <- cand_match(r$cand, diffs[matches, , drop = FALSE], tol)
-    used[i] <- any(matches)
-    hit <- matches & !diffs$accepted  # the first rule that matches gives the reason
-    diffs$accepted[hit] <- TRUE
-    diffs$accepted_reason[hit] <- if (is.na(r$reason) || !nzchar(r$reason)) "accepted" else r$reason
+    # (without wildcards in any order, of which the one from `path` on leaves few rows at once)
+    for (f in if (wild[i]) fields else rev(fields)) at <- at[glob_match(rules[[f]][i], texts[[f]][at])]
+    at <- at[cand_match(rules$cand[i], diffs[at, , drop = FALSE], tol, min_ratio)]
+    used[i] <- length(at) > 0L
+    hit <- at[is.na(reason[at])]  # the first rule that matches gives the reason
+    reason[hit] <- if (is.na(rules$reason[i]) || !nzchar(rules$reason[i])) "accepted" else rules$reason[i]
   }
+  diffs$accepted <- !is.na(reason)
+  diffs$accepted_reason <- reason
   info <- list(source = if (is.data.frame(accept)) "a data frame" else as.character(accept),
                rules = nrow(rules), unused = rules[!used, rule_fields, drop = FALSE])
   list(diffs = diffs, info = info)

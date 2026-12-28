@@ -9,7 +9,8 @@ accept_differences(x, path, reason = NA_character_)
 \arguments{
 \item{x}{A data frame of differences to accept, from \code{\link[=differences]{differences()}}.}
 
-\item{path}{The CSV file of rules; created if needed, appended to otherwise.}
+\item{path}{The CSV file of rules; created if needed, appended to otherwise. Columns of
+your own in it are kept.}
 
 \item{reason}{Why these differences are accepted, kept with the rules.}
 }
@@ -32,9 +33,16 @@ further. Where that side does not say what changed, as for printed output or a w
 that is gone, \code{cand} is \verb{<diff>} and the changed lines (the column \code{lines} of
 \code{\link[=differences]{differences()}}, which \code{x} should keep), and the difference shows up again when any of
 them is another. In printed output, numeric values and fixed errors, numbers within the
-\code{tol} of \code{\link[=compare_runs]{compare_runs()}} are the same here too, and a number that differs from run to
-run, as a time does, is \verb{<number>}, which stands for any. The order of lines that come in
-another one in each run, as those of parallel workers do, is no part of a rule either.
+\code{tol} of \code{\link[=compare_runs]{compare_runs()}} are the same here too. A number that differs from run to run,
+as a time does, is \verb{<number>}, which stands for any (also where the package itself prints
+\verb{<number>}); so it is in the message of a new error or of a warning. The order of lines
+that come in another one in each run, as those of parallel workers do, is no part of a
+rule either.
+
+The rule for a slower or faster step holds its time under both versions, and accepts the
+step while the ratio of the two is about the same or nearer to 1. The step is shown again
+once the ratio is further from 1 by more than the factor \code{min_ratio} of \code{\link[=compare_runs]{compare_runs()}}.
+(Times below 10 ms, less than the timer on Windows can tell from 0, count as 10 ms.)
 
 What is random can also be the same in both runs of a version by chance, as short times
 or the order of a few lines. It then counts as part of the change, when the rule is
@@ -54,14 +62,21 @@ what the step then draws, or assigns and does not print.
 
 Rules can also be written or widened by hand. An empty field or \code{*} matches anything,
 and \code{*} and \verb{?} work as wildcards inside a field (\code{step = "fit_*"}), unless a difference
-has that very name, as one of \code{\%*\%} does. They do not work behind \verb{<diff>}: to widen such
-a rule, replace the whole \code{cand}. For changed output, a \code{cand} without \verb{<diff>} has to
-match each of the changed lines, and an empty one stands for lines that are gone. Where a
-number in them differs from run to run, a wildcard has to stand for the whole of it:
-\code{took * s}, not \verb{took 0.* s}. The rule for a new error, or for a slower or faster step,
-has such a number as it was: put \code{*} in its place in the \code{cand} of \code{x} before the rule is
-written, or the next runs show the difference again. A row whose first five fields are
-all empty is no rule.
+has that very name, as one of \code{\%*\%} does (delete the rule for such a name once its
+difference is gone, as it then stands for others). They do not work behind \verb{<diff>}: to
+widen such a rule, replace the whole \code{cand}. For changed output, a \code{cand} without \verb{<diff>}
+has to match each of the changed lines, and an empty one stands for lines that are gone. A
+row whose first five fields are all empty is no rule.
+
+Where a number differs from run to run, \verb{<number>} or a wildcard has to stand for the whole
+of it: \code{took * s}, not \verb{took 0.* s}. Which numbers do is not known where each version ran
+once (\code{order = "ab"} in \code{\link[=dossier]{dossier()}}): put \verb{<number>} in their place in the column \code{lines}
+of \code{x}, or in \code{cand} where \code{lines} is \code{NA}, before the rule is written. One \verb{<number>} is a
+number with its sign, or a time of day with its seconds or its date: \verb{0,12} is
+\verb{<number>,<number>}, and \code{00:12} is \verb{<number>:<number>}. In a rule written here, a hyphen
+or a point before the number and a point behind it are part of it too, as in \verb{job<number>}
+for \code{job-4821}; by hand they can stay (\verb{job-<number>}). Or put a text with \code{*} in the place
+of each such number into \code{cand}.
 
 The file is UTF-8 whatever the session's encoding, so that a rule written on one computer
 accepts the same text on another. A carriage return (progress bars print it) is written
