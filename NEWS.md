@@ -186,6 +186,14 @@
   by the columns that both versions have (`x$est[a|v]`), without the changed one: accept
   differences in them again.
 
+* A method that a scenario defines, as `print.myclass()`, is found when a step shows an object
+  of the class and when a package's function calls the generic, as `lapply(shapes, area)` does.
+  It was not, so that steps printed something else than in the vignette, or failed. (Such
+  methods are in the global environment while a step runs now.) Objects that one scenario
+  put there itself, with `<<-`, `source()` or `data()`, were seen by the next: they are removed.
+
+* What a `print()` method shows that returns its value visibly is recorded once, not twice.
+
 * The rows of a table are matched by their text also where one text is missing, as in a
   count of a column that has missing values. They were matched by their places, so that
   another order of the rows was a difference in each of them.

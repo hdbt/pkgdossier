@@ -567,3 +567,81 @@ test_that("R6 objects and data.tables: changes are not repeated, reads are", {
   expect_match(s$lazy$not_repeated, "repeat 1 changed `lz`, which later steps use; `lz` could not be put back")
   expect_equal(s$read$values$value, c(1, 30, 5))
 })
+
+test_that("methods that a scenario defines are found by packages' functions", {
+  # (in a session of its own, as the methods are in the global environment there)
+  first <- list(
+    untimed("setup", c("thing <- function(x) structure(list(x), class = 'ud_thing')",
+                       "print.ud_thing <- function(x, ...) cat('a thing\\n')",
+                       "format.ud_thing <- function(x, ...) 'thing'",
+                       "ud_twice <- function(x) 2 * x", "c <- function(...) stop('not this one')")),
+    untimed("shown", "thing(1)"),
+    untimed("one_line", "print.ud_other <- function(x, ...) cat('other\\n'); structure(1, class = 'ud_other')"),
+    # one that base has a method for, too
+    untimed("base_class", c("print.table <- function(x, ...) cat('my table\\n')", "table(1)", "rm(print.table)", "table(1)")),
+    # the runner reads objects with R's own methods
+    untimed("own_length", c("length.ud_len <- function(x) stop('none')", "`[[.ud_len` <- function(x, i) stop('none')",
+                            "v <- structure(list(1, 2), class = 'ud_len')", "print.ud_len <- function(x, ...) cat('len\\n')", "v"),
+            values = TRUE),
+    untimed("in_list", "list(thing(1))"),
+    untimed("by_package", "toString(vapply(list(thing(1)), format, ''))"),
+    untimed("own_generic", c("ud_area <- function(s) UseMethod('ud_area')", "ud_area.default <- function(s) 0",
+                             "ud_area.ud_thing <- function(s) 4 * s[[1]]", "unlist(lapply(list(thing(1), 2), ud_area))"),
+            values = TRUE),
+    # what is sourced, or no method, stays what the code has made it
+    untimed("sourced_method", c("format.ud_src <- function(x, ...) 'own'", "source(ud_file)",
+                                "toString(vapply(list(structure(1, class = 'ud_src')), format, ''))",
+                                "mean <- function(x, ...) 'mine'", "rm(mean); mean(1:3)")),
+    untimed("visible", c("print.ud_vis <- function(x, ...) { cat('vis\\n'); x }", "structure(1, class = 'ud_vis')")),
+    untimed("odd", c("`::` <- function(a, b) stop('colons')", "delayedAssign('print.ud_no', stop('read'))",
+                     "makeActiveBinding('format.ud_no', function() stop('read'), environment())", "2", "rm(`::`)")),
+    timed("generic", "methods::setGeneric('ud_gen', function(s) standardGeneric('ud_gen'))"),
+    timed("own", "y <- ud_twice(3)"),
+    timed("sourced", "source(ud_file)"),
+    untimed("cleared", c("rm(list = ls(all.names = TRUE)); z <- rnorm(2)"), values = TRUE),
+    untimed("locked", "lockEnvironment(environment())")
+  )
+  later <- list(untimed("left", "exists('thing') || exists('ud_twice') || exists('ud_state') || exists('ud_gen')", values = TRUE),
+                untimed("kept", "ud_kept", values = TRUE))
+  out <- callr::r(function(runner, first, later, a) {
+    e <- new.env(parent = asNamespace("base"))  # (as run_scenarios() has it)
+    sys.source(runner, envir = e)
+    assign("ud_kept", 1, envir = globalenv())
+    lazy <- tempfile(fileext = ".R")
+    writeLines(c("ud_state <- new.env()", "format.ud_src <- function(x, ...) 'sourced'", "ud_kept <- 5"), lazy)
+    first[[1L]]$code <- c(first[[1L]]$code, sprintf("ud_file <- '%s'", normalizePath(lazy, "/")),
+                          "delayedAssign('ud_lazy', stop('not read'))")
+    a$out <- tempfile("runner-")
+    plots <- file.path(a$out, "plots")
+    dir.create(plots, recursive = TRUE)
+    run <- function(steps) e$run_scenario(list(id = "s", steps = steps), a, plots)$steps
+    s <- c(run(first), run(later))
+    set.seed(1)
+    list(steps = s, z = rnorm(2), left = ls(globalenv()))
+  }, list(runner = system.file("runner", "runner.R", package = "pkgdossier"), first = first, later = later,
+          a = c(list(lend = TRUE, label = "t", seed = 1L, reseed = "step", reps = 3L, dpi = 50,
+                     skip_classes = default_skip_classes()), pkgdossier:::run_caps())))
+  s <- out$steps
+  for (st in names(s)) expect_null(s[[st]]$error, label = st)
+  expect_equal(s$one_line$printed, "other")
+  expect_equal(s$base_class$printed[1L], "my table")
+  expect_false("my table" %in% s$base_class$printed[-1L])
+  expect_equal(s$own_length$printed, "len")
+  expect_equal(s$own_length$values$value, c(1, 2, 1, 2))  # (assigned and shown)
+  expect_true(repeated(s$sourced))
+  expect_equal(s$shown$printed, "a thing")
+  expect_true("a thing" %in% s$in_list$printed)
+  expect_equal(s$by_package$printed, "[1] \"thing\"")
+  expect_equal(s$own_generic$values$value, c(4, 0))
+  expect_equal(s$sourced_method$printed, c("[1] \"sourced\"", "[1] 2"))
+  expect_equal(s$visible$printed, "vis")
+  expect_equal(s$odd$printed, "[1] 2")
+  expect_true(repeated(s$generic))
+  expect_true(repeated(s$own))
+  # the random numbers are the same ones also after their state was removed with everything else
+  expect_equal(s$cleared$values$value, out$z)
+  # and nothing of the scenario is there for the next one, which finds what was there before
+  expect_equal(s$left$values$value, 0)
+  expect_equal(s$kept$values$value, 1)
+  expect_equal(out$left, "ud_kept")
+})

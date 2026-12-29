@@ -57,13 +57,16 @@ run_version <- function(a) {
     try(suppressPackageStartupMessages(loadNamespace(p)), silent = TRUE)
     cat(sprintf("[%s] %s: finished\n", a$label, key))
   }
+  a$lend <- TRUE
   for (sc in scenarios) results$scenarios[[sc$id]] <- run_scenario(sc, a, plotdir)
   results$meta$finished <- format(Sys.time(), "%Y-%m-%d %H:%M:%S %Z")
   saveRDS(results, file.path(a$out, "results.rds"))
   invisible(file.path(a$out, "results.rds"))
 }
 
-# One scenario in its own environment. Vignette scenarios run from a copy of the
+# One scenario in its own environment. With `a$lend`, its S3 methods are in the global environment too
+# while a step runs (see lend_methods()), and what the scenario leaves there, as source() and data()
+# do, is removed after it. (Tests that run in a session of their user do without.) Vignette scenarios run from a copy of the
 # baseline's vignettes folder, so code that reads files next to the vignette finds
 # them. The seed is set at the start of the scenario and, with reseed = "step", again
 # before every step. The random-number state is only ever set with set.seed(), never
@@ -74,6 +77,11 @@ run_scenario <- function(sc, a, plotdir) {
   state <- session_state()
   on.exit(restore_state(state), add = TRUE)
   env <- new.env(parent = globalenv())
+  if (isTRUE(a$lend)) {
+    had <- read_env(globalenv())
+    on.exit(put_back(globalenv(), c(had$names, grep(session_names, ls(globalenv(), all.names = TRUE), value = TRUE)),
+                     had$values[!grepl(session_names, names(had$values))]), add = TRUE)
+  }
   if (!is.null(sc$workdir)) {
     old_wd <- setwd(file.path(a$out, "wd", sc$workdir))
     on.exit(setwd(old_wd), add = TRUE)
@@ -180,6 +188,69 @@ run_scenario <- function(sc, a, plotdir) {
   }
   list(id = sc$id, title = sc$title, source = sc$source, notes = sc$notes, steps = steps_out)
 }
+
+# What R itself keeps in the global environment: the state of the random numbers, and the classes and
+# methods of S4 that code defines, which it also knows elsewhere. They are left as they are.
+session_names <- "^[.](Random[.]seed$|requireCachedGenerics$|__)"
+
+# Puts the S3 methods that the scenario environment `env` holds in the global environment, where R looks for
+# them when a package's function calls the generic: help pages and vignettes run there when R checks
+# them. The code itself runs in `env`, so that it cannot remove or lock what the runner needs. `lent` is an
+# environment that holds what is lent; called again, before each expression, this follows what the code
+# has defined and removed since. What the code has put in the global environment itself is left alone.
+# take_back() ends it, before the runner reads the objects, for which it needs R's own methods.
+lend_methods <- function(env, lent) {
+  nms <- if (is.object(env)) ls(env, all.names = TRUE, sorted = FALSE) else names(env)
+  nms <- nms[grepl(".", nms, fixed = TRUE)]
+  if (!length(nms) && !length(lent)) return(invisible())
+  # (substitute() gives the value of a variable, or the code of a lazy one, which is not evaluated)
+  holds_function <- function(nm) !bindingIsActive(nm, env) && is.function(eval(call("substitute", as.name(nm), env)))
+  nms <- nms[vapply(nms, holds_function, NA, USE.NAMES = FALSE)]
+  # a method of what comes before one of the dots
+  is_method <- function(nm) {
+    dots <- gregexpr(".", nm, fixed = TRUE)[[1L]]
+    for (generic in substring(nm, 1L, dots[dots > 1L] - 1L)) {
+      if (is_bound(generic, env)) {
+        if (holds_function(generic)) return(TRUE)
+      } else if (exists(generic, envir = parent.env(env), mode = "function")) return(TRUE)
+    }
+    FALSE
+  }
+  known <- vapply(nms, function(nm) is_bound(nm, lent) || is_method(nm), NA, USE.NAMES = FALSE)
+  nms <- nms[known]
+  take_back(lent, setdiff(names(lent), nms))
+  for (nm in nms) {
+    f <- get(nm, envir = env, inherits = FALSE)
+    if (is_bound(nm, lent) && identical(f, lent[[nm]])) next
+    if (is_bound(nm, globalenv()) && !still_lent(nm, lent)) next
+    try({
+      assign(nm, f, envir = globalenv())
+      assign(nm, f, envir = lent)
+    }, silent = TRUE)
+  }
+  invisible()
+}
+
+# Removes the methods `nms` that lend_methods() has put in the global environment.
+take_back <- function(lent, nms = names(lent)) {
+  for (nm in nms) {
+    if (still_lent(nm, lent)) try(rm(list = nm, envir = globalenv()), silent = TRUE)
+    rm(list = nm, envir = lent)
+  }
+  invisible()
+}
+
+# Whether the global environment has the method `nm` as it was lent.
+still_lent <- function(nm, lent) {
+  is_bound(nm, lent) && is_bound(nm, globalenv()) && !bindingIsActive(nm, globalenv()) &&
+    tryCatch(identical(get(nm, envir = globalenv(), inherits = FALSE), lent[[nm]]), error = function(e) FALSE)
+}
+is_bound <- function(nm, e) exists(nm, envir = e, inherits = FALSE)
+
+# print(), called from the global environment as R itself calls it for a value at top level, so that a
+# method there comes before one of a package. (It holds the function itself: the scenario can have
+# defined one of that name.)
+print_value <- eval(call("function", as.pairlist(alist(x = )), as.call(list(base::print, quote(x)))), globalenv())
 
 # The parts of the session a scenario can change and a later scenario would see.
 # Graphics parameters are not among them: every step draws on its own device.
@@ -303,7 +374,11 @@ capture_step <- function(st, env, plotdir, stem, a) {
   given <- before <- 0L  # that of the last one with a value, and how many come before the next line
   printed <- character()
   timing_shown <- FALSE
+  lent <- new.env(parent = emptyenv())
+  on.exit(take_back(lent), add = TRUE)
+  lend <- function() if (isTRUE(a$lend)) lend_methods(env, lent)
   handler <- evaluate::new_output_handler(source = function(src, expr) {
+    lend()  # (what the expressions before have defined)
     # (when one of several on a line stops, those after it have no value)
     given <<- before
     before <<- before + n_expressions(src$src, if (!missing(expr)) expr)
@@ -318,7 +393,9 @@ capture_step <- function(st, env, plotdir, stem, a) {
     }
     vals[length(vals) + 1L] <<- list(x)  # (as a list, so that NULL is kept too)
     at <<- c(at, given)
-    printed <<- c(printed, utils::capture.output(if (isS4(x)) methods::show(x) else print(x)))
+    lend()
+    # (a method can return its value visibly, which capture.output() would print again)
+    printed <<- c(printed, utils::capture.output(invisible(if (isS4(x)) methods::show(x) else print_value(x))))
     invisible()
   })
   # a chunk with error = TRUE goes on after an error, as knitr runs it, and shows it
@@ -329,6 +406,7 @@ capture_step <- function(st, env, plotdir, stem, a) {
   res <- tryCatch(evaluate::evaluate(st$code, envir = env, new_device = FALSE, stop_on_error = if (expect) 0L else 1L,
                                      output_handler = handler), error = caught_overflow)
   dt <- proc.time() - t0
+  take_back(lent)
   res <- c(res, silent_overflow(res))
   # Some png devices write a blank file even when nothing is drawn; an empty display
   # list on the step's device means no plot.
@@ -640,6 +718,9 @@ time_reps <- function(st, env, n, reseed, mark = function(i) NULL, state = NULL,
   dev <- grDevices::dev.cur()
   on.exit(if (dev %in% grDevices::dev.list()) grDevices::dev.off(dev), add = TRUE)
   sess <- session_now()
+  lent <- new.env(parent = emptyenv())
+  on.exit(take_back(lent), add = TRUE)
+  if (isTRUE(a$lend)) lend_methods(env, lent)
   stopped <- function(why) list(times = NULL, stopped = paste0(why, undo_repeat(env, state, sess, a)))
   for (i in seq_len(n)) {
     mark(i)
