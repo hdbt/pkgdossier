@@ -200,7 +200,7 @@ dossier("MAIHDA",
 #>   capture:   width 80, 100 dpi, LANGUAGE en
 #>   collect:   default caps; default skipped classes
 #>   deps:      shared, from the current library paths
-#>   work:      /tmp/Rtmpj9WJvY/dossier-0.3.0
+#>   work:      /tmp/RtmpBRd7UV/dossier-0.3.0
 
 # the whole pipeline, on the small package bundled for examples
 if (FALSE) { # \dontrun{

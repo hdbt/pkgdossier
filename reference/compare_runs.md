@@ -181,6 +181,23 @@ order is not compared, and else by their place. The name of a row is its
 text in the first column of text or factors in which no text comes twice
 (`<NA>` for one that is missing), or in all such columns together; the
 row names count, and are compared, only where a table has none of these.
+Where the two versions' rows would get names of different columns, they
+get those of the columns that both have by which more rows have the same
+name and more of the other values are the same.
+
+Names that changed are a difference of their own (`names`), and what has
+them is compared all the same, under its name in the baseline, where as
+many rows or elements are left without their name in one version as in
+the other: those are taken for the same ones, in their order, if at
+least half of what they hold is (what every row has, as a number of
+cases, does not count). A term with a new label is found so, and another
+term in its place is not compared with it. Where only one version has
+names, rows and elements are matched by their places; names that are
+numbers, as years, are names too. This holds for the rows of a table,
+the elements of a vector and the rows and columns of a matrix, not for
+the elements of a list or the columns of a table, which are
+`field_removed` and `field_added`.
+
 The text of a vector or table that got longer or shorter is matched in
 order instead, so that an element put in at the start does not count as
 a change of every other: only text that was replaced is reported beside
@@ -399,28 +416,28 @@ summary(cmp)
 #> 4               output_changed 1    1  0.000  0.000
 #> 5                 plot_changed 1    0  0.000  0.000
 #> 6                              0    0  0.000  0.000
-#> 7                              0    1  0.010  0.010
-#> 8                  value_moved 1    1  0.035  0.030
-#> 9  output_changed, value_moved 2    1  0.010  0.015
-#> 10                             0    1  0.045  0.035
-#> 11               field_removed 1    0  0.015  0.010
-#> 12                 field_added 1    0  0.000  0.020
-#> 13                   error_new 1    1  0.020  0.050
-#> 14                 error_fixed 1    0  0.025  0.070
-#> 15                 warning_new 1    0  0.030  0.030
-#> 16                warning_gone 1    0  0.030  0.045
-#> 17     condition_class_changed 1    0  0.040  0.050
-#> 18                      slower 1    0  0.000  0.295
-#> 19                      faster 1    0  0.300  0.000
-#> 20                    unstable 1    0  0.005  0.040
-#> 21                             0    0  0.060  0.020
-#> 22              output_changed 1    0  0.015  0.045
-#> 23                             0    0  0.020  0.075
-#> 24     condition_class_changed 1    0  0.020  0.060
-#> 25                 value_moved 1    0  0.010  0.025
-#> 26                             0    0  0.010  0.055
-#> 27                             0    1  0.040  0.050
-#> 28                             0    0  0.015  0.035
+#> 7                              0    1  0.000  0.005
+#> 8                  value_moved 1    1  0.010  0.000
+#> 9  output_changed, value_moved 2    1  0.015  0.020
+#> 10                             0    1  0.000  0.010
+#> 11               field_removed 1    0  0.005  0.010
+#> 12                 field_added 1    0  0.000  0.005
+#> 13                   error_new 1    1  0.020  0.010
+#> 14                 error_fixed 1    0  0.000  0.010
+#> 15                 warning_new 1    0  0.010  0.000
+#> 16                warning_gone 1    0  0.000  0.000
+#> 17     condition_class_changed 1    0  0.005  0.000
+#> 18                      slower 1    0  0.000  0.255
+#> 19                      faster 1    0  0.260  0.000
+#> 20                    unstable 1    0  0.005  0.005
+#> 21                             0    0  0.010  0.010
+#> 22              output_changed 1    0  0.000  0.010
+#> 23                             0    0  0.005  0.010
+#> 24     condition_class_changed 1    0  0.000  0.000
+#> 25                 value_moved 1    0  0.000  0.005
+#> 26                             0    0  0.000  0.005
+#> 27                             0    1  0.010  0.005
+#> 28                             0    0  0.010  0.010
 #> 29                             0    0     NA     NA
 #> 30                             0    0     NA     NA
 differences(cmp, kind = "value_moved")

@@ -136,13 +136,24 @@ binding made with
 evaluated at the next timed step rather than when it is first used: with
 the values of that time, and with what it prints going to the run's log.
 
+A scenario runs in an environment of its own. The S3 methods that it
+defines there, such as `print.myclass()`, are also in the global
+environment while a step runs, as those of help pages and vignettes are
+when R checks them. So they are found when the step shows an object of
+the class, and when a function of a package calls the generic in a later
+expression.
+
 Scenarios run one after another in the same process, but each starts
-from the same session state: options, attached packages, environment
-variables, the colour palette, the random-number kind and the working
-directory that one scenario sets are put back before the next. Graphics
-parameters cannot leak (each step draws on its own device); namespaces a
-scenario loads stay loaded. The packages that the scenarios' code names
-(in [`library()`](https://rdrr.io/r/base/library.html),
+from the same session state: the objects that one leaves in the global
+environment, with [`source()`](https://rdrr.io/r/base/source.html) or
+[`data()`](https://rdrr.io/r/utils/data.html), say, are removed (but for
+the classes and methods of S4), and options, attached packages,
+environment variables, the colour palette, the random-number kind and
+the working directory that one scenario sets are put back before the
+next. Graphics parameters cannot leak (each step draws on its own
+device); namespaces a scenario loads stay loaded. The packages that the
+scenarios' code names (in
+[`library()`](https://rdrr.io/r/base/library.html),
 [`require()`](https://rdrr.io/r/base/library.html),
 [`requireNamespace()`](https://rdrr.io/r/base/ns-load.html),
 [`loadNamespace()`](https://rdrr.io/r/base/ns-load.html) or `pkg::f`, in

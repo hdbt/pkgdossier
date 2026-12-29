@@ -235,6 +235,35 @@
   of S3, as a date, is compared as well, and so are the slots of one
   that extends a function.
 
+- The rows of a table, the elements of a vector and the rows and columns
+  of a matrix are compared also where their names have changed, as those
+  of a term with a new label (`(Intercept)` that is `Intercept`), or
+  where only one version has names. The changed names were reported, but
+  not that a number in such a row had moved with them. They are called
+  by their names in the baseline (`x$est[(Intercept)]`). What has
+  another name and mostly other values, too, is still not compared: it
+  is another row.
+
+- The rows of a table that takes several columns of text to tell its
+  rows apart are matched where one of these columns has changed or is
+  new, such as one of stars or of intervals. None of the rows, or only
+  those with the same stars, were compared then. They are called by the
+  columns that both versions have (`x$est[a|v]`), without the changed
+  one: accept differences in them again.
+
+- A method that a scenario defines, as `print.myclass()`, is found when
+  a step shows an object of the class and when a package’s function
+  calls the generic, as `lapply(shapes, area)` does. It was not, so that
+  steps printed something else than in the vignette, or failed. (Such
+  methods are in the global environment while a step runs now.) Objects
+  that one scenario put there itself, with `<<-`,
+  [`source()`](https://rdrr.io/r/base/source.html) or
+  [`data()`](https://rdrr.io/r/utils/data.html), were seen by the next:
+  they are removed.
+
+- What a [`print()`](https://rdrr.io/r/base/print.html) method shows
+  that returns its value visibly is recorded once, not twice.
+
 - The rows of a table are matched by their text also where one text is
   missing, as in a count of a column that has missing values. They were
   matched by their places, so that another order of the rows was a
