@@ -138,7 +138,21 @@ Elements and rows are matched by name where they have names, so their order is n
 compared, and else by their place. The name of a row is its text in the first column of
 text or factors in which no text comes twice (\verb{<NA>} for one that is missing), or in all
 such columns together; the row names count, and are compared, only where a table has none
-of these. The text of a vector or table that got longer or shorter is matched in order
+of these. Where the two versions' rows would get names of different columns, they get those
+of the columns that both have by which more rows have the same name and more of the other
+values are the same.
+
+Names that changed are a difference of their own (\code{names}), and what has them is compared
+all the same, under its name in the baseline, where as many rows or elements are left
+without their name in one version as in the other: those are taken for the same ones, in
+their order, if at least half of what they hold is (what every row has, as a number of
+cases, does not count). A term with a new label is found so, and another term in its place
+is not compared with it. Where only one version has names, rows and elements are matched by
+their places; names that are numbers, as years, are names too. This holds for the rows of
+a table, the elements of a vector and the rows and columns of a matrix, not for the
+elements of a list or the columns of a table, which are \code{field_removed} and \code{field_added}.
+
+The text of a vector or table that got longer or shorter is matched in order
 instead, so that an element put in at the start does not count as a change of every other:
 only text that was replaced is reported beside the new size, by its place in the baseline,
 and the report lists the elements only one version has.

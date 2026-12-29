@@ -74,7 +74,21 @@
 #' compared, and else by their place. The name of a row is its text in the first column of
 #' text or factors in which no text comes twice (`<NA>` for one that is missing), or in all
 #' such columns together; the row names count, and are compared, only where a table has none
-#' of these. The text of a vector or table that got longer or shorter is matched in order
+#' of these. Where the two versions' rows would get names of different columns, they get those
+#' of the columns that both have by which more rows have the same name and more of the other
+#' values are the same.
+#'
+#' Names that changed are a difference of their own (`names`), and what has them is compared
+#' all the same, under its name in the baseline, where as many rows or elements are left
+#' without their name in one version as in the other: those are taken for the same ones, in
+#' their order, if at least half of what they hold is (what every row has, as a number of
+#' cases, does not count). A term with a new label is found so, and another term in its place
+#' is not compared with it. Where only one version has names, rows and elements are matched by
+#' their places; names that are numbers, as years, are names too. This holds for the rows of
+#' a table, the elements of a vector and the rows and columns of a matrix, not for the
+#' elements of a list or the columns of a table, which are `field_removed` and `field_added`.
+#'
+#' The text of a vector or table that got longer or shorter is matched in order
 #' instead, so that an element put in at the start does not count as a change of every other:
 #' only text that was replaced is reported beside the new size, by its place in the baseline,
 #' and the report lists the elements only one version has.
@@ -321,9 +335,10 @@ compare_runs <- function(d, tol = 1e-4, min_time = 0.03, min_ratio = 1.2, min_ti
         next
       }
       rec <- compare_step(x, sb$steps[[st]], y, tb$steps[[st]], opts)
+      records <- attr(rec, "runs")
+      attr(rec, "runs") <- NULL
       if (!keep_metadata && nrow(rec$diffs)) {
-        own <- own_metadata(rec$diffs, desc_base, desc_cand,
-                            name_shown(list(x, sb$steps[[st]], y, tb$steps[[st]]))[c(1L, 3L)])
+        own <- own_metadata(rec$diffs, desc_base, desc_cand, records)
         if (any(own)) {
           n_metadata <- n_metadata + sum(own)
           rec$own_metadata <- sum(own)
@@ -436,7 +451,7 @@ compare_step <- function(x, x2, y, y2, opts) {
     if (!is.null(r$error) && length(r$error) != 1L) r$error <- paste(r$error, collapse = "\n")
     r
   }
-  runs <- name_shown(list(one_text(x), one_text(x2), one_text(y), one_text(y2)))
+  runs <- same_names(name_shown(list(one_text(x), one_text(x2), one_text(y), one_text(y2))), opts$tol)
   x <- runs[[1L]]
   x2 <- runs[[2L]]
   y <- runs[[3L]]
@@ -539,6 +554,8 @@ compare_step <- function(x, x2, y, y2, opts) {
     rec$diffs <- if (length(rows)) as_table(rows) else
       empty_diffs()[, setdiff(names(empty_diffs()), c("scenario", "step", "label", "accepted", "accepted_reason"))]
     rec$kinds <- unique(rec$diffs$kind)
+    # (for own_metadata(): the records with the paths of the differences)
+    attr(rec, "runs") <- list(x, y)
     rec
   }
 
@@ -780,6 +797,380 @@ name_shown <- function(runs) {
     r$shown <- NULL
     r
   })
+}
+
+# The records of a step's `runs` (from name_shown()) with the same names in every run for the rows of
+# a table, the elements of a vector and the rows and columns of a matrix, by which values are matched.
+# The runner names them as it sees one run at a time, so that they can differ where the rows are the
+# same ones:
+# - the rows of a table are named by all its columns of text where no single one tells them apart, so
+#   also by one that holds a result (stars, an interval) or that only one version has. They get names
+#   of the columns that every run has (rows_by_text());
+# - what has another name, or a name in one version only, gets the baseline's in the paths of the
+#   candidate's values (paired_names()). `keys` stay, so that shape_diff() reports the change.
+# Names that differ between the two runs of a version are left as they are, as they are unstable.
+same_names <- function(runs, tol) {
+  has <- which(!vapply(runs, function(r) is.null(r$shapes$table), NA))
+  if (!all(c(1L, 3L) %in% has) || isTRUE(runs[[1L]]$matched)) return(runs)
+  cand <- which(has > 2L)
+  places <- function() do.call(cbind, lapply(runs[has], function(r) match(runs[[1L]]$shapes$path, r$shapes$path)))
+  at <- places()
+  for (i in seq_len(NROW(at))) {
+    if (anyNA(at[i, ])) next
+    keys_now <- function() lapply(seq_along(has), function(k) runs[[has[k]]]$shapes$keys[[at[i, k]]])
+    keys <- keys_now()
+    if (any(vapply(keys, anyNA, NA))) next
+    size <- vapply(seq_along(has), function(k) runs[[has[k]]]$shapes$size[at[i, k]], "")
+    is_table <- all(grepl(" rows?$", size))
+    if (length(unique(keys)) == 1L) {
+      if (is_table) runs[has] <- names_shown(runs[has], at[i, ], keys[[1L]])
+      next
+    }
+    paths <- if (is_table) lapply(runs[has], function(r) r$shapes$path)
+    if (is_table) runs[has] <- rows_by_text(runs[has], at[i, ], has, tol)
+    keys <- keys_now()
+    steady <- length(unique(keys[-cand])) == 1L && length(unique(keys[cand])) == 1L
+    if (steady && length(unique(size)) == 1L && !is.na(size[1L]) && is.na(runs[[1L]]$shapes$sep[i])) {
+      runs[has] <- paired_names(runs[has], at[i, ], cand, tol)
+    }
+    # (what is in the rows can have other paths now)
+    if (is_table && !identical(paths, lapply(runs[has], function(r) r$shapes$path))) at <- places()
+  }
+  # (run_noise() compares two of them with each other, which has to give the same paths)
+  lapply(runs, function(r) {
+    if (is.null(r)) return(r)
+    if (length(r$added)) r$values <- do.call(rbind, c(list(r$values), r$added))
+    r$added <- NULL
+    r$matched <- TRUE
+    r
+  })
+}
+
+# The records `runs` (those of the runs `has`, of 1 to 4) with the rows of a table, the object number `at[k]`
+# of the k-th, named by the columns of text that all of them have: by one, or the first few, of these
+# that tell the rows apart in each and give more rows of the baseline and the candidate the same names
+# than have them now. As a column can also just number the rows, or hold a result, more of the other
+# values have to be the same by it, and no fewer between the two runs of a version.
+rows_by_text <- function(runs, at, has, tol) {
+  keys <- Map(function(r, i) r$shapes$keys[[i]], runs, at)
+  if (any(lengths(keys) == 0L)) return(runs)
+  columns <- text_columns(runs, at)
+  if (!length(columns)) return(runs)
+  cells <- Map(function(r, i, key) table_cells(r, i, key), runs, at, keys)
+  # (the text of the column that names the rows by itself is in the names only)
+  texts <- Map(function(v, key) lapply(columns, function(column) {
+    k <- which(v$column == paste0(column, "[\r]"))
+    if (!length(k)) return(key)
+    text <- v$text[k][match(seq_along(key), v$row[k])]
+    ifelse(is.na(text), "<NA>", text)
+  }), cells, keys)
+  first <- lapply(seq_along(columns), function(n) {
+    lapply(texts, function(t) do.call(paste, c(unname(t[seq_len(n)]), sep = "|")))
+  })
+  apart <- function(by) all(vapply(by, anyDuplicated, 0L) == 0L)
+  base <- 1L
+  cand <- match(3L, has)
+  shared <- function(by) sum(by[[base]] %in% by[[cand]])
+  to <- c(utils::head(Filter(apart, first), 1L),
+          Filter(apart, lapply(seq_along(columns), function(n) lapply(texts, `[[`, n))))
+  now <- shared(keys)
+  to <- Filter(function(by) shared(by) > now, to)
+  if (!length(to)) return(runs)
+  # how many cells are the same in the k-th and the l-th record, but for the columns of text
+  alike <- function(by, k, l) {
+    v <- cells[[k]]
+    w <- cells[[l]]
+    v <- v[!v$column %in% sprintf("%s[\r]", columns), ]
+    j <- match(paste(v$column, match(by[[k]], by[[l]])[v$row], sep = "\r"), paste(w$column, w$row, sep = "\r"))
+    same_cells(v, w[j, ], !is.na(j), tol)[1L]
+  }
+  pairs <- Filter(function(p) all(p %in% has), list(c(3L, 1L), 1:2, 3:4))
+  score <- function(by) vapply(pairs, function(p) alike(by, match(p[1L], has), match(p[2L], has)), 0)
+  before <- score(keys)
+  scores <- lapply(to, score)
+  good <- which(vapply(scores, function(s) {
+    all(s[-1L] >= before[-1L]) && (s[1L] > before[1L] || s[1L] == before[1L] && now == 0L)
+  }, NA))
+  if (!length(good)) return(runs)
+  # (of those with as many, the one that gives more rows a common name)
+  to <- to[[good[order(-vapply(scores[good], `[`, 0, 1L), -vapply(to[good], shared, 0))[1L]]]]
+  Map(function(r, i, key, name, v) {
+    if (!identical(key, name)) r <- renamed(r, i, key, name)
+    r$shapes$keys[[i]] <- name
+    # (also in a record that has the names already: the column can have named the rows of only some)
+    by <- columns[!sprintf("%s[\r]", columns) %in% v$column]
+    if (length(by)) with_text(r, by[1L], name, key) else r
+  }, runs, at, keys, to, cells)
+}
+
+# The records `runs` of a table whose rows have the same names in each, `keys`, with the text of the column
+# that gave them, where it is another one than in the other runs: it is in the names only.
+names_shown <- function(runs, at, keys) {
+  if (!length(keys)) return(runs)
+  columns <- text_columns(runs, at)
+  if (length(columns) < 2L) return(runs)
+  hidden <- lapply(runs, function(r) {
+    columns[!vapply(sprintf("%s[%s]", columns, keys[1L]), function(path) any(r$values$path == path), NA)]
+  })
+  if (length(unique(hidden)) == 1L) return(runs)
+  Map(function(r, column) if (length(column) == 1L) with_text(r, column, keys, keys) else r, runs, hidden)
+}
+
+# The values in a table, the object number `i` of the record `r`, whose rows are called `keys`: in which row
+# each is, and its path with a mark for the row's name (`column`).
+table_cells <- function(r, i, keys) {
+  at <- row_parts(r$values$path, r$shapes, i, keys)
+  data.frame(at = at$which, row = at$row, column = sprintf("%s\r%s", at$start, at$end), value = r$values$value[at$which],
+             text = r$values$text[at$which], stringsAsFactors = FALSE)
+}
+
+# The plain columns of text that a table has in all of `runs` (it is the object number `at[k]` of the k-th).
+text_columns <- function(runs, at) {
+  Reduce(intersect, Map(function(r, i) {
+    r$shapes$path[r$shapes$table %in% i & r$shapes$class %in% c("character", "factor", "ordered/factor")]
+  }, runs, at))
+}
+
+# The record `r` with the text of the column of a table that named its rows by itself, which was in their
+# names only (`text`), to be added to its values, now that the rows are called `name`.
+with_text <- function(r, column, name, text) {
+  text[text %in% "<NA>"] <- NA
+  text[!is.na(text) & nchar(text) > 120L] <- long_string()
+  r$added[[length(r$added) + 1L]] <- data.frame(path = sprintf("%s[%s]", column, name), value = NA_real_, text = text,
+                                                stringsAsFactors = FALSE)
+  r
+}
+
+# The records `runs`, of which those of the candidate (`cand`) have the baseline's names, in the paths of their
+# values, for the rows, columns or elements of an object (the one number `at[k]` of the k-th record), as
+# paired() finds them in the first of each version. An object with all of its names so is marked in the
+# candidate's shapes (`paired`).
+paired_names <- function(runs, at, cand, tol) {
+  base <- runs[[1L]]
+  i <- at[1L]
+  one <- cand[1L]
+  s <- base$shapes
+  a <- s$keys[[i]]
+  b <- runs[[one]]$shapes$keys[[at[one]]]
+  if (grepl(" rows?$", s$size[i])) {
+    v <- table_cells(base, i, a)
+    w <- table_cells(runs[[one]], at[one], b)
+    informative <- told_apart(v, v$column)
+    in_base <- paste(v$column, v$row, sep = "\r")
+    count <- function(of, rows) {
+      k <- which(w$row %in% rows)
+      j <- match(paste(w$column[k], of[w$row[k]], sep = "\r"), in_base)
+      same_cells(v[j, ], w[k, ], informative[j], tol)
+    }
+    # (a column that names the rows by itself has its text in the names only)
+    columns <- text_columns(runs, at)
+    names_a <- columns[!sprintf("%s[\r]", columns) %in% v$column]
+    names_b <- columns[!sprintf("%s[\r]", columns) %in% w$column]
+    of <- paired(a, b, count, numbers = c(!length(names_a), !length(names_b)))
+    # (rows_by_text() can have added it)
+    not_added <- function(r, columns, key) {
+      added <- if (length(r$added)) r$added[[length(r$added)]]$path
+      columns[!sprintf("%s[%s]", columns, key) %in% added]
+    }
+    hidden_a <- not_added(base, names_a, a[1L])
+    hidden_b <- not_added(runs[[one]], names_b, b[1L])
+    to <- ifelse(is.na(of), b, a[of])
+    if (!identical(to, b)) runs[cand] <- Map(renamed, runs[cand], at[cand], list(b), list(to))
+    if (!anyNA(of)) {
+      only_a <- setdiff(hidden_a, hidden_b)
+      only_b <- setdiff(hidden_b, hidden_a)
+      if (length(only_a)) runs[-cand] <- lapply(runs[-cand], with_text, only_a[1L], a, a)
+      if (length(only_b)) runs[cand] <- lapply(runs[cand], with_text, only_b[1L], to, b)
+    }
+  } else {
+    cells <- cell_places(base, i)
+    others <- Map(cell_places, runs[cand], at[cand])
+    if (is.null(cells) || any(vapply(others, is.null, NA))) return(runs)
+    v <- base$values[cells, ]
+    w <- runs[[one]]$values[others[[1L]], ]
+    nr <- nrow(cells)
+    row <- c(row(cells))
+    col <- c(col(cells))
+    informative <- told_apart(v, col)
+    count_cells <- function(rows, cols, which) {
+      k <- which(which)
+      j <- (cols[col[k]] - 1L) * nr + rows[row[k]]
+      same_cells(v[j, ], w[k, ], informative[j], tol)
+    }
+    vector <- grepl("^length", s$size[i])
+    names_a <- if (vector) list(rows = a) else axis_names(a, dim(cells))
+    names_b <- if (vector) list(rows = b) else axis_names(b, dim(cells))
+    cols <- partners(names_a$cols, names_b$cols, ncol(cells))
+    rows <- paired(names_a$rows, names_b$rows, function(of, which) count_cells(of, cols, row %in% which), nr)
+    cols <- paired(names_a$cols, names_b$cols, function(of, which) {
+      count_cells(ifelse(is.na(rows), partners(names_a$rows, names_b$rows, nr), rows), of, col %in% which)
+    }, ncol(cells))
+    of <- c(rows, cols)
+    to <- (cols[col] - 1L) * nr + rows[row]
+    k <- which(!is.na(to))
+    runs[cand] <- Map(function(r, places) {
+      r$values$path[places[k]] <- base$values$path[cells[to[k]]]
+      r
+    }, runs[cand], others)
+  }
+  if (!anyNA(of)) {
+    runs[cand] <- Map(function(r, k) {
+      r$shapes$paired <- c(r$shapes$paired, r$shapes$path[k])
+      r
+    }, runs[cand], at[cand])
+  }
+  runs
+}
+
+# Which of the baseline's rows (or elements, or columns) each of the candidate's `n` is, where they are
+# called `a` and `b` (NULL without names): the one of its name, and of those without one the one in the
+# same place among them, if most of what they hold is the same: a term with another label, not another
+# term in its place (NA then). Where only one version has names, it is the one in the same place.
+# `numbers` says in which version no text names the rows of a table, which are called by their numbers, or
+# by those they had in the table they were taken from. If one version has numbered them anew, they are
+# matched by their places where more is the same so. `count(of, which)` says how many cells of the rows
+# `which` are the same, and of how many.
+paired <- function(a, b, count, n = length(b), numbers = c(FALSE, FALSE)) {
+  places <- as.character(seq_len(n))
+  anew <- function(keys, version) is.null(keys) || numbers[version] && identical(keys, places)
+  of <- partners(a, b, n)
+  if (is.null(a) != is.null(b)) return(seq_len(n))
+  new <- which(!(b %||% places) %in% (a %||% places))
+  if (!length(new)) return(of)
+  if (anew(a, 1L) != anew(b, 2L)) {
+    # (names that are no numbers say nothing of a place)
+    if (any(grepl("[^0-9]", c(a, b))) || count(seq_len(n), seq_len(n))[1L] > count(of, seq_len(n))[1L]) return(seq_len(n))
+  }
+  cells <- count(of, new)
+  if (cells[2L] == 0L || 2L * cells[1L] < cells[2L]) of[new] <- NA
+  of
+}
+
+partners <- function(a, b, n) {
+  of <- match(b %||% as.character(seq_len(n)), a %||% as.character(seq_len(n)))
+  of[is.na(of)] <- setdiff(seq_len(n), of)
+  of
+}
+
+# How many of the values `v` and `w`, rows of the values of two runs, are the same, and of how many: of
+# those that `informative` is TRUE for.
+same_cells <- function(v, w, informative, tol) {
+  k <- which(informative & !(is.na(v$value) & is.na(v$text) & is.na(w$value) & is.na(w$text)))
+  a <- v$value[k]
+  b <- w$value[k]
+  same <- a == b | abs(a - b) <= pmax(tol * abs(a), 1e-10) | v$text[k] == w$text[k]
+  c(sum(same, na.rm = TRUE), length(k))
+}
+
+# Whether no other row has the value in its column: what all rows have, as the number of cases, does
+# not tell which row one is.
+told_apart <- function(v, column) {
+  cell <- paste(column, signif(v$value, 6L), v$text, sep = "\r")
+  !(duplicated(cell) | duplicated(cell, fromLast = TRUE))
+}
+
+# Where the values of a vector, a matrix or a column that is a matrix are among those of the record `r`,
+# as a matrix of their places; NULL if not all are there. (`i` is the number of the object.)
+cell_places <- function(r, i) {
+  s <- r$shapes
+  size <- as.numeric(regmatches(s$size[i], gregexpr("[0-9]+", s$size[i]))[[1L]])
+  path <- if (s$path[i] == "(value)") "" else s$path[i]
+  keys <- s$keys[[i]]
+  if (grepl("^length", s$size[i])) {
+    # (of a name that occurs twice, the second is `x[a]#2` and its key `a#2`)
+    paths <- if (is.null(keys) && size == 1) s$path[i] else sprintf("%s[%s]", path, keys %||% seq_len(size))
+    near <- which(startsWith(r$values$path, paste0(path, "[")) | r$values$path == s$path[i])
+    at <- near[match(paths, sub("\\](#[0-9]+)$", "\\1]", r$values$path[near]))]
+    size <- c(size, 1)
+  } else {
+    if (length(size) == 1L) {  # (`2 columns`, of the rows of its table)
+      table <- s$table[i]
+      while (!is.na(table) && is.na(s$size[table])) table <- s$table[table]
+      if (is.na(table) || size == 1) return(NULL)
+      rows <- s$keys[[table]]
+      size <- c(length(rows), size)
+    }
+    if (length(size) != 2L) return(NULL)
+    own <- axis_names(keys, size)
+    if (grepl(" x ", s$size[i])) rows <- unnumbered(own$rows) %||% seq_len(size[1L])
+    # (the runner numbers them row by row)
+    paths <- number_duplicate_paths(sprintf("%s[%s,%s]", path, rep(rows, each = size[2L]),
+                                            rep(unnumbered(own$cols) %||% seq_len(size[2L]), size[1L])))
+    at <- match(paths, r$values$path)
+  }
+  if (!length(at) || anyNA(at)) return(NULL)
+  matrix(at, size[1L], size[2L], byrow = TRUE)
+}
+
+# The names of the rows and columns of a matrix, of its `keys` (`[a,]`, `[,b]`), each NULL without any.
+axis_names <- function(keys, size) {
+  if (is.null(keys)) return(list(rows = NULL, cols = NULL))
+  rows <- if (length(keys) == size[1L] + size[2L]) seq_len(size[1L]) else
+    if (length(keys) == size[1L] && !all(startsWith(keys, "[,"))) seq_along(keys) else integer()
+  cols <- setdiff(seq_along(keys), rows)
+  bare <- function(x, re) if (length(x)) sub(re, "\\1\\2", x)
+  list(rows = bare(keys[rows], "^\\[(.*),\\](#[0-9]+)?$"), cols = bare(keys[cols], "^\\[,(.*)\\](#[0-9]+)?$"))
+}
+
+# Names as they were before the second `a` got the name `a#2`.
+unnumbered <- function(keys) {
+  bare <- sub("#[0-9]+$", "", keys)
+  if (length(keys)) ifelse(bare %in% keys, bare, keys)
+}
+
+# Which of `paths` are in the rows `keys` of a table, the object number `i` of the shapes `s` (`which`), in
+# which row each is (`row`), and what comes before (`start`) and after (`end`) the row's name in it: `x$est[`
+# and `]`, `x$m[` and `,sd]`, `x$l[[` and `]]$fit`.
+row_parts <- function(paths, s, i, keys) {
+  within <- if (s$path[i] == "(value)") "" else paste0(s$path[i], "$")
+  # the table's columns, with those of a table in it, and what a column of S4, say, is made of (without a
+  # size, as each has a value for each row)
+  of <- which(s$table %in% i)
+  loose <- which(is.na(s$table) & startsWith(s$path, within))
+  loose <- loose[is.na(s$size[loose]) | grepl(" columns?$", s$size[loose])]
+  new <- of
+  while (length(new)) {
+    inside <- function(k) any(startsWith(s$path[k], paste0(rep(s$path[new], each = 2L), c("@", "$"))))
+    new <- setdiff(c(which(s$table %in% new), loose[vapply(loose, inside, NA)]), of)
+    of <- c(of, new)
+  }
+  near <- if (length(of)) which(startsWith(paths, within))
+  paths <- paths[near]
+  row <- integer(length(paths))
+  start <- end <- character(length(paths))
+  for (first in c(rbind(sprintf("%s[[", s$path[of]), sprintf("%s[", s$path[of])))) {
+    k <- which(row == 0L & startsWith(paths, first))
+    if (!length(k)) next
+    rest <- substring(paths[k], nchar(first) + 1L)
+    n <- match(rest, paste0(keys, "]"), 0L)
+    left <- which(n == 0L)
+    # (the longest of the names that fit, as one can be `a],b`)
+    for (j in if (length(left)) order(nchar(keys))) {
+      n[left[startsWith(rest[left], paste0(keys[j], "]")) | startsWith(rest[left], paste0(keys[j], ","))]] <- j
+    }
+    hit <- n > 0L
+    row[k[hit]] <- n[hit]
+    start[k[hit]] <- first
+    end[k[hit]] <- substring(rest[hit], nchar(keys[n[hit]]) + 1L)
+  }
+  k <- which(row > 0L)
+  list(which = near[k], row = row[k], start = start[k], end = end[k])
+}
+
+# The record `r` with the names `to` in place of `from` for the rows of a table, the object number `i`, in the
+# paths of what is in them.
+renamed <- function(r, i, from, to) {
+  swap <- function(paths) {
+    at <- row_parts(paths, r$shapes, i, from)
+    paths[at$which] <- paste0(at$start, to[at$row], at$end)
+    paths
+  }
+  values <- swap(r$values$path)
+  last <- length(r$added)
+  if (last) r$added[[last]]$path <- swap(r$added[[last]]$path)
+  r$shapes$path <- swap(r$shapes$path)
+  r$values$path <- values
+  r
 }
 
 # The warnings of run `r` of the four `runs` (the baseline's first, 1, or the candidate's, 3) that
@@ -1964,6 +2355,7 @@ text_in_order <- function(va, vb, resized, noise) {
   for (obj in union(names(in_a), names(in_b))) {
     of <- object_of(obj)
     if (!any(of %in% c(resized$vectors, resized$tables))) next
+    if (any(of %in% resized$shapes[[2L]]$paired)) next  # each element has a row of its own (paired_names())
     a <- va[in_a[[obj]], ]
     b <- vb[in_b[[obj]], ]
     by_place <- function(v) identical(v$path, obj) || identical(v$path, element_paths(obj, seq_len(nrow(v))))

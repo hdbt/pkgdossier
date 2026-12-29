@@ -137,13 +137,19 @@ test_that("the texts that are gone or new are told for a rule, as a size does no
   twice <- `rownames<-`(terms[c(1L, 2L, 2L), ], NULL)
   expect_equal(told(terms, twice), "\n- age, sex\n+ 1, 2, 3\n+ sex\n+ no")
   expect_equal(told(twice, terms), "\n- 1, 2, 3\n+ age, sex\n- sex\n- no")
-  # also where there are as many
+  # where there are as many, they are matched by their places, and a replaced one has a row
   lines <- function(...) compare_values(...)$diffs$lines
-  expect_equal(lines(c(u = "a", v = "b"), c("a", "c")), "- u, v\n+ no names\n- b\n+ c")
-  expect_equal(lines(c("a", "b"), c(u = "a", v = "c")), "- no names\n+ u, v\n- b\n+ c")
-  expect_equal(lines(c(u = "a", u = "b"), c("a", "c")), "- u, u#2\n+ no names\n- b\n+ c")
+  names_only <- "x: %s -> %s (names)"
+  expect_equal(found(c(u = "a", v = "b"), c("a", "c")), c("x[v]: b -> c (text)", sprintf(names_only, "u, v", "no names")))
+  expect_equal(lines(c(u = "a", v = "b"), c("a", "c")), c(NA, "- u, v\n+ no names"))
+  expect_equal(found(c("a", "b"), c(u = "a", v = "c")), c("x[2]: b -> c (text)", sprintf(names_only, "no names", "u, v")))
+  expect_equal(found(c(u = "a", u = "b"), c("a", "c")),
+               c("x[u]#2: b -> c (text)", sprintf(names_only, "u, u#2", "no names")))
   same <- data.frame(term = c("age", "sex"), sig = "yes")
-  expect_equal(lines(same, transform(same, term = "age")), "- age, sex\n+ 1, 2\n- sex\n+ age")
+  expect_equal(found(same, transform(same, term = "age")),
+               c("x$term[sex]: sex -> age (text)", sprintf(names_only, "age, sex", "1, 2")))
+  expect_equal(found(transform(same, term = "age"), same),
+               c("x$term[2]: age -> sex (text)", sprintf(names_only, "1, 2", "age, sex")))
   # rows whose names are other numbers than their places, in one version and in both
   picked <- function(s, rows) data.frame(s = s, row.names = rows)
   expect_equal(told(picked(c("u", "u"), 1:2), picked(c("u", "v", "u"), c(1L, 21L, 3L))), "\n- 2\n+ 21, 3\n+ v")
@@ -873,4 +879,111 @@ test_that("assigned results are compared in real runs, and no NEWS file passes n
   expect_equal(nrow(differences(cmp, no_news = FALSE)), 0L)
   expect_error(check_differences(cmp, max_severity = 1, no_news = TRUE),
                "that no NEWS bullet names \\(the candidate has no NEWS file\\) are not accepted:\n  error_new assigned/breaks")
+})
+
+test_that("rows and elements with another name are compared all the same", {
+  names_of <- function(path, base, cand) sprintf("%s: %s -> %s (names)", path, base, cand)
+  terms <- data.frame(term = c("(Intercept)", "x", "z"), est = c(1.5, 2, 3), p = c(0.1, 0.2, 0.3), n = 100)
+  as_rows <- function(labels, est = terms$est, p = terms$p) data.frame(term = labels, est = est, p = p, n = 100)
+  labels <- c("Intercept", "x", "z")
+  renamed <- names_of("x", "(Intercept)", "Intercept")
+  expect_equal(found(terms, as_rows(labels)), renamed)
+  expect_equal(found(terms, as_rows(labels, c(9, 2, 3))), c("x$est[(Intercept)]: 1.5 -> 9 (NA)", renamed))
+  expect_equal(found(terms, as_rows(labels, c(9, 2, 3))[3:1, ]), c("x$est[(Intercept)]: 1.5 -> 9 (NA)", renamed))
+  # another term in its place is no other label: what every row has does not count
+  expect_equal(found(terms, as_rows(c("w", "x", "z"), c(9, 2, 3), p = c(0.7, 0.2, 0.3))),
+               names_of("x", "(Intercept)", "w"))
+  # elements of a vector, and rows and columns of a matrix
+  expect_equal(found(c(a = 1, b = 2, c = 3), c(A = 1, B = 2, C = 4)),
+               c("x[c]: 3 -> 4 (NA)", names_of("x", "a, b, c", "A, B, C")))
+  m <- matrix(c(1.5, 2, 3, 4, 5, 6), 3L, dimnames = list(terms$term, c("est", "se")))
+  other <- m
+  dimnames(other) <- list(labels, c("est", "SE"))
+  other[1L, 2L] <- 7
+  expect_equal(found(m, other), c("x[(Intercept),se]: 4 -> 7 (NA)",
+                                  names_of("x", "[(Intercept),], [,se]", "[,SE], [Intercept,]")))
+  expect_equal(found(unname(m), other)[1L], "x[1,2]: 4 -> 7 (NA)")
+  expect_equal(found(m[, 2L, drop = FALSE], unname(other[, 2L, drop = FALSE]))[1L], "x[(Intercept),se]: 4 -> 7 (NA)")
+  with_matrix <- function(m) {
+    d <- data.frame(id = c("a", "b", "c"))
+    d$m <- m
+    d
+  }
+  expect_equal(found(with_matrix(m), with_matrix(other)), c("x$m[a,se]: 4 -> 7 (NA)", names_of("x$m", "[,se]", "[,SE]")))
+  # names in one version only: by their places
+  expect_equal(found(c(a = 1, b = 2), c(1, 5)), c("x[b]: 2 -> 5 (NA)", names_of("x", "a, b", "no names")))
+  expect_equal(found(c(1, 2), c(a = 1, b = 5)), c("x[2]: 2 -> 5 (NA)", names_of("x", "no names", "a, b")))
+  expect_equal(found(2, c(a = 5), name = ""), c("(value): 2 -> 5 (NA)", names_of("(value)", "no names", "a")))
+  # row names that are numbers: by these or by their places, by which more is the same
+  numbered <- function(v, rows) data.frame(v = v, row.names = rows)
+  expect_equal(found(numbered(c(5, 6, 7), c(3, 7, 9)), numbered(c(5, 6, 8), 1:3))[1L], "x$v[9]: 7 -> 8 (NA)")
+  expect_equal(found(numbered(c(5, 6, 7), 1:3), numbered(c(7, 5, 6), c(3, 1, 2))), character())
+  # but names that are numbers, as years, are names: what moved to another one is a difference
+  years <- function(v, y) stats::setNames(v, y)
+  v <- c(1.5, 2.5, 3.5)
+  moved <- c("x[2019]: 1.5 -> 2.5 (NA)", "x[2020]: 2.5 -> 1.5 (NA)")
+  expect_equal(found(years(v, 2019:2021), years(v, c(2020, 2019, 2021))), moved)
+  expect_equal(found(years(v, 1:3), years(v, 2:4))[1:2], c("x[2]: 2.5 -> 1.5 (NA)", "x[3]: 3.5 -> 2.5 (NA)"))
+  for (id in list(as.character, factor)) {
+    expect_equal(found(data.frame(id = id(1:3), v = v), data.frame(id = id(c(2, 1, 3)), v = v)),
+                 c("x$v[1]: 1.5 -> 2.5 (NA)", "x$v[2]: 2.5 -> 1.5 (NA)"))
+  }
+  expect_length(found(numbered(v, c(2, 1, 3)), numbered(v, 1:3)), 2L)
+  sides <- function(cols) matrix(1:4 + 0.5, 2L, dimnames = list(c("a", "b"), cols))
+  expect_length(found(sides(c("4", "6")), sides(c("6", "4"))), 4L)
+  # names that differ between the runs of a version are not matched
+  r <- compare_values(c(a = 1, r1 = 2), c(a = 1, z = 5), c(a = 1, r2 = 2))
+  expect_equal(r$diffs$kind, "unstable")
+})
+
+test_that("rows named by several columns are matched by those that both versions have", {
+  d <- data.frame(group = c("a", "a", "b"), term = c("u", "v", "u"), stars = c("*", "**", ""), est = c(1.5, 2.5, 3.5))
+  # (the baseline's rows are named by the stars alone, the candidate's by all three)
+  expect_equal(found(d, transform(d, stars = c("*", "", ""), est = c(1.5, 9, 3.5))),
+               c("x$est[a|v]: 2.5 -> 9 (NA)", "x$stars[a|v]: ** ->  (text)"))
+  expect_equal(found(d[-3L], d[-3L][3:1, ]), character())
+  # a column of text that only one version has
+  r <- compare_values(d[-3L], transform(d[-3L], note = c("p", "q", "r"), est = c(1.5, 9, 3.5)))
+  expect_equal(paste(r$diffs$kind, r$diffs$path), c("value_moved x$est[a|v]", "field_added x$note"))
+  # what is in a row goes with it, at any depth
+  deep <- function(stars, sd = 0.2, fit = 3) {
+    d$stars <- stars
+    d$m <- cbind(sd = c(0.1, sd, 0.3), mean = 4:6)
+    d$fit <- list(list(k = 1), list(k = 2), list(k = fit, t = data.frame(v = 1:2)))
+    d$when <- as.POSIXlt(as.Date("2020-01-01") + 0:2)
+    d
+  }
+  expect_equal(found(deep(c("p", "q", "r")), deep(c("p", "q", ""), 0.5, 8)),
+               c("x$m[a|v,sd]: 0.2 -> 0.5 (NA)", "x$fit[[b|u]]$k: 3 -> 8 (NA)", "x$stars[b|u]: r ->  (text)"))
+  # by a column of labels, where the terms have changed
+  labelled <- data.frame(term = c("t1", "t2"), label = c("Age", "Sex"), v = c(1.5, 2.5))
+  expect_equal(found(labelled, transform(labelled, term = c("1", "2"), v = c(1.5, 9))),
+               c("x$v[Sex]: 2.5 -> 9 (NA)", "x$term[Age]: t1 -> 1 (text)", "x$term[Sex]: t2 -> 2 (text)"))
+  same_text <- transform(labelled, term = label)
+  terms <- c("x$term[Age]: t1 -> Age (text)", "x$term[Sex]: t2 -> Sex (text)")
+  expect_equal(found(labelled, same_text), terms)
+  expect_equal(found(labelled, same_text, name = ""), sub("x$", "", terms, fixed = TRUE))
+  expect_length(found(same_text, labelled), 2L)
+  # also where the two columns had the same text
+  expect_equal(found(same_text, transform(same_text, term = "Age")), "x$term[Sex]: Sex -> Age (text)")
+  # by the one that names every row alike rather than by several that do not
+  coded <- data.frame(id = c("a", "b", "c"), lab = c("x", "y", "z"), v = 1:3 + 0.5)
+  expect_setequal(compare_values(coded, transform(coded, id = c("a", "b", "b"), v = c(1.5, 2.5, 9)))$diffs$path,
+                  c("x$id[z]", "x$v[z]"))
+  # and by two of them, where each names the rows of one version by itself
+  one <- data.frame(term = c("a", "b", "c", "d"), lab = c("x", "y", "y", "z"), v = 1:4 + 0.5)
+  two <- transform(one, term = c("a", "a", "c", "d"), lab = c("x", "y", "y2", "z"))
+  r <- compare_values(one, two)
+  expect_setequal(with(r$diffs, paste(path, base, cand))[-nrow(r$diffs)], c("x$term[b|y] b a", "x$lab[c|y] y y2"))
+  expect_equal(c(r$values$only_base, r$values$only_cand), list())
+  # not by one that only numbers the rows, by which other values would be compared
+  ranked <- data.frame(term = c("a", "b", "c", "d"), rank = c("1st", "2nd", "3rd", "4th"), v = 1:4 + 0.5)
+  turned <- found(ranked, transform(ranked[4:1, ], term = c("D", "c", "b", "a"), rank = ranked$rank))
+  expect_equal(grep("[$]rank", turned, value = TRUE, invert = TRUE), "x: d -> D (names)")
+  ties <- transform(ranked[c(2, 1, 3, 4), ], rank = ranked$rank)
+  r <- compare_values(ranked, transform(ranked, term = c("a", "b", "c", "D"), v = c(9, 2:4 + 0.5)), ties)
+  expect_true("x$v[a]" %in% r$diffs$path)
+  # not where the columns that both have do not tell the rows apart
+  twice <- data.frame(term = c("u", "u", "v"), v = c(1, 2, 3))
+  expect_equal(found(twice[2:3, ], `rownames<-`(twice, NULL))[1L], "x: 2 rows -> 3 rows (size)")
 })
